@@ -188,65 +188,71 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
     from .relay import OutboxRelay
     from .worker import InvestigationWorker
 
-    incident_id = _new_incident()
     checks: list[dict[str, Any]] = []
 
-    relay = OutboxRelay()
-    relay.publish_batch()
+    # The standing worker must not take the message, or the scenario would
+    # be testing the background worker rather than the duplicate.
+    _compose("stop", "worker")
+    try:
+        incident_id = _new_incident()
+        relay = OutboxRelay()
+        relay.publish_batch()
 
-    worker = InvestigationWorker(name="chaos-duplicate")
-    worker.ensure_group()
+        worker = InvestigationWorker(name="chaos-duplicate")
+        worker.ensure_group()
 
-    message = None
-    deadline = time.time() + 20
-    while time.time() < deadline and message is None:
-        for message_id, fields in bus.read_new(
-            worker.stream, worker.group, worker.name, count=10, block_ms=300
-        ):
-            if fields.get("incident_id") == incident_id:
-                message = (message_id, fields)
-                break
-        time.sleep(0.2)
+        message = None
+        deadline = time.time() + 20
+        while time.time() < deadline and message is None:
+            for message_id, fields in bus.read_new(
+                worker.stream, worker.group, worker.name, count=10, block_ms=300
+            ):
+                if fields.get("incident_id") == incident_id:
+                    message = (message_id, fields)
+                    break
+            time.sleep(0.2)
 
-    if message is None:
-        return {"scenario": "duplicate-event-delivery", "error": "no message was published",
-                "checks": checks, "passed": False}
+        if message is None:
+            return {"scenario": "duplicate-event-delivery",
+                    "error": "no message was published", "checks": checks, "passed": False}
 
-    message_id, fields = message
+        message_id, fields = message
 
-    # Deliver it a second time, exactly as a relay would after a crash.
-    worker.process(message_id, fields)
-    after_first = _counts(incident_id)
+        # Deliver it a second time, exactly as a relay would after a crash.
+        worker.process(message_id, fields)
+        after_first = _counts(incident_id)
 
-    worker.process(message_id, fields)
-    after_second = _counts(incident_id)
+        worker.process(message_id, fields)
+        after_second = _counts(incident_id)
 
-    checks.append({
-        "name": "the incident was investigated once",
-        "passed": after_first["diagnoses"] == 1,
-        "observed": after_first["diagnoses"],
-        "expected": 1,
-    })
-    checks.append({
-        "name": "the duplicate did not produce a second diagnosis",
-        "passed": after_second["diagnoses"] == after_first["diagnoses"],
-        "observed": after_second["diagnoses"],
-        "expected": after_first["diagnoses"],
-    })
-    checks.append({
-        "name": "the event was recorded as processed once",
-        "passed": after_second["processed_events"] == 1,
-        "observed": after_second["processed_events"],
-        "expected": 1,
-    })
+        checks.append({
+            "name": "the incident was investigated once",
+            "passed": after_first["diagnoses"] == 1,
+            "observed": after_first["diagnoses"],
+            "expected": 1,
+        })
+        checks.append({
+            "name": "the duplicate did not produce a second diagnosis",
+            "passed": after_second["diagnoses"] == after_first["diagnoses"],
+            "observed": after_second["diagnoses"],
+            "expected": after_first["diagnoses"],
+        })
+        checks.append({
+            "name": "the event was recorded as processed once",
+            "passed": after_second["processed_events"] == 1,
+            "observed": after_second["processed_events"],
+            "expected": 1,
+        })
 
-    return {
-        "scenario": "duplicate-event-delivery",
-        "injected": "the same event was delivered to the worker twice",
-        "incident_id": incident_id,
-        "checks": checks,
-        "passed": all(c["passed"] for c in checks),
-    }
+        return {
+            "scenario": "duplicate-event-delivery",
+            "injected": "the same event was delivered to the worker twice",
+            "incident_id": incident_id,
+            "checks": checks,
+            "passed": all(c["passed"] for c in checks),
+        }
+    finally:
+        _compose("up", "-d", "worker")
 
 
 def scenario_stale_worker_overwrite() -> dict[str, Any]:
@@ -493,7 +499,7 @@ def scenario_worker_crash_after_read() -> dict[str, Any]:
             "passed": all(c["passed"] for c in checks),
         }
     finally:
-        _compose("start", "worker")
+        _compose("up", "-d", "worker")
 
 
 def scenario_worker_crash_after_persist() -> dict[str, Any]:
@@ -572,7 +578,7 @@ def scenario_worker_crash_after_persist() -> dict[str, Any]:
             "passed": all(c["passed"] for c in checks),
         }
     finally:
-        _compose("start", "worker")
+        _compose("up", "-d", "worker")
 
 
 def scenario_redis_outage() -> dict[str, Any]:
@@ -616,7 +622,7 @@ def scenario_redis_outage() -> dict[str, Any]:
             "expected": None,
         })
     finally:
-        _compose("start", "redis")
+        _compose("up", "-d", "redis")
         time.sleep(4)
 
     # After the recovery the event must still be publishable.
@@ -644,7 +650,7 @@ def scenario_redis_outage() -> dict[str, Any]:
         "expected": "a publication timestamp",
     })
 
-    _compose("start", "relay")
+    _compose("up", "-d", "relay")
 
     return {
         "scenario": "redis-outage-during-investigation",
@@ -682,7 +688,7 @@ def scenario_postgres_outage() -> dict[str, Any]:
             "expected": True,
         })
     finally:
-        _compose("start", "postgres")
+        _compose("up", "-d", "postgres")
         time.sleep(8)
         # The pool's connections point at a server that no longer exists.
         from nexus import db as database

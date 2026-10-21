@@ -309,6 +309,32 @@ schema has to agree with the query**.
 
 ---
 
+### 5.4 The restart that kept the old build
+
+`docker compose start <service>` restarts the **existing** container. It does
+not recreate it, so the container keeps the filesystem it was created with —
+which is the *previous image*. Only `up -d` recreates a container from the
+current build.
+
+The symptom: after fixing a bug in `nexus/bus.py` and rebuilding the image,
+the worker container kept crashing with the old traceback, pointing at the
+old line numbers in the old file. The fix was correct and the build
+succeeded; the running process was simply never replaced.
+
+This is the third instance of the same failure mode in this project:
+
+| instance | symptom |
+| --- | --- |
+| each compose service with its own `build:` gets its own derived image name | `docker compose build api` left the worker on the previous build |
+| a stale `build/` in the build context | setuptools shipped a package without the change, and the build reported success |
+| `docker compose start` does not recreate | the container kept the old image after a rebuild |
+
+The general lesson: **a build is not a deployment.** Every layer between
+"the source changed" and "the running process changed" can silently retain
+the old artefact, and the only reliable check is to look at what is
+actually running. The chaos scenarios now use `up -d` rather than `start`
+for exactly this reason.
+
 ## 6. Enforcement
 
 1. Any number in the README or CLI output must carry a provenance label, or
