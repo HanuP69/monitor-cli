@@ -1,0 +1,13 @@
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+cache_rcaeval/
+*.parquet
+*.log
+.env
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+{
+  "name": "nexus-cli",
+  "version": "1.0.0",
+  "description": "Autonomous Incident Intelligence CLI for SREs",
+  "type": "module",
+  "bin": {
+    "nexus": "./bin/nexus.js"
+  },
+  "dependencies": {
+    "commander": "^12.0.0"
+  }
+}

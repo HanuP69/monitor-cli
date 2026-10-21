@@ -1,0 +1,25 @@
+{
+  "cluster": "local-production-environment",
+  "thresholds": {
+    "sigma": 3.0,
+    "error_rate": 0.20
+  },
+  "nodes": [
+    { "id": "gateway", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3000, "metrics_path": "/metrics" },
+    { "id": "order-service", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3001, "metrics_path": "/metrics" },
+    { "id": "payment-service", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3002, "metrics_path": "/metrics" },
+    { "id": "inventory-service", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3003, "metrics_path": "/metrics" },
+    { "id": "redis", "type": "cache", "protocol": "tcp", "host": "127.0.0.1", "port": 6379, "container": "nexus-redis" },
+    { "id": "mongodb", "type": "database", "protocol": "tcp", "host": "127.0.0.1", "port": 27017, "container": "nexus-mongodb" },
+    { "id": "redpanda", "type": "queue", "protocol": "tcp", "host": "127.0.0.1", "port": 9092, "container": "nexus-redpanda" },
+    { "id": "qdrant", "type": "database", "protocol": "tcp", "host": "127.0.0.1", "port": 6333, "container": "nexus-qdrant" }
+  ],
+  "topology": [
+    { "from": "gateway", "to": "order-service" },
+    { "from": "order-service", "to": "inventory-service" },
+    { "from": "order-service", "to": "payment-service" },
+    { "from": "payment-service", "to": "redis" },
+    { "from": "inventory-service", "to": "mongodb" },
+    { "from": "gateway", "to": "mongodb" }
+  ]
+}

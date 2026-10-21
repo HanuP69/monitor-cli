@@ -1,0 +1,36 @@
+{
+  "incident_id": "PROD-US-EAST-492",
+  "cluster": "k8s-prod-us-east-1",
+  "service": "payment-service",
+  "timestamp": "2026-09-19T14:22:04.118Z",
+  "source": "OpenTelemetry OTLP Collector v0.96.0",
+  "symptoms": [
+    {
+      "metric": "redis_latency",
+      "value": 1620,
+      "baseline": 8.5,
+      "zScore": 18.2
+    },
+    {
+      "metric": "payment_latency",
+      "value": 2850,
+      "baseline": 95.0,
+      "zScore": 12.4
+    },
+    {
+      "metric": "error_rate",
+      "value": 0.31,
+      "baseline": 0.005,
+      "zScore": 9.8
+    }
+  ],
+  "logs": [
+    "[ERROR] [ioredis] Connection pool exhausted: Max allowable socket pool reached (100/100). Request rejected.",
+    "[WARN] Upstream checkout thread starvation detected. Socket queue timeout: 2000ms exceeded."
+  ],
+  "topology": {
+    "node": "payment-service",
+    "upstream": ["order-service"],
+    "downstream": ["redis", "mongodb"]
+  }
+}

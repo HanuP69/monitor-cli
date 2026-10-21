@@ -1,0 +1,23 @@
+# Normalize line endings to LF in the repository, CRLF only for Windows scripts.
+* text=auto eol=lf
+
+*.py   text eol=lf
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.ts   text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.txt  text eol=lf
+*.cfg  text eol=lf
+*.toml text eol=lf
+
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+*.png  binary
+*.jpg  binary
+*.parquet binary
+*.lock  text eol=lf

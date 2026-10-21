@@ -1,0 +1,36 @@
+{
+  "incident_id": "PROD-EU-WEST-108",
+  "cluster": "aws-eks-eu-west-1",
+  "service": "inventory-service",
+  "timestamp": "2026-09-19T16:08:45.390Z",
+  "source": "AWS CloudWatch Container Insights",
+  "symptoms": [
+    {
+      "metric": "db_latency",
+      "value": 3100,
+      "baseline": 6.0,
+      "zScore": 22.1
+    },
+    {
+      "metric": "inventory_latency",
+      "value": 3300,
+      "baseline": 12.0,
+      "zScore": 17.5
+    },
+    {
+      "metric": "cpu_percent",
+      "value": 94.0,
+      "baseline": 22.0,
+      "zScore": 8.9
+    }
+  ],
+  "logs": [
+    "[WARN] MongoDB execution plan: COLLSCAN detected on collection 'inventory_balances'. Query duration: 3120ms.",
+    "[ERROR] Connection pool acquisition wait timeout exceeded (3000ms)."
+  ],
+  "topology": {
+    "node": "inventory-service",
+    "upstream": ["order-service"],
+    "downstream": ["mongodb"]
+  }
+}

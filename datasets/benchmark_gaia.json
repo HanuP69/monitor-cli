@@ -1,0 +1,2292 @@
+[
+  {
+    "id": "GAIA-REDIS-01",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1375,
+        "baseline": 5,
+        "zScore": 15.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1820,
+        "baseline": 80,
+        "zScore": 9.399999999999999
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-02",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1400,
+        "baseline": 5,
+        "zScore": 15.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1840,
+        "baseline": 80,
+        "zScore": 9.6
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-03",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1425,
+        "baseline": 5,
+        "zScore": 16.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1860,
+        "baseline": 80,
+        "zScore": 9.799999999999999
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-04",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1450,
+        "baseline": 5,
+        "zScore": 16.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1880,
+        "baseline": 80,
+        "zScore": 10
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-05",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1475,
+        "baseline": 5,
+        "zScore": 16.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1900,
+        "baseline": 80,
+        "zScore": 10.2
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-06",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1500,
+        "baseline": 5,
+        "zScore": 16.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1920,
+        "baseline": 80,
+        "zScore": 10.399999999999999
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-07",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1525,
+        "baseline": 5,
+        "zScore": 16.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1940,
+        "baseline": 80,
+        "zScore": 10.6
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-08",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1550,
+        "baseline": 5,
+        "zScore": 17.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1960,
+        "baseline": 80,
+        "zScore": 10.799999999999999
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-09",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1575,
+        "baseline": 5,
+        "zScore": 17.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1980,
+        "baseline": 80,
+        "zScore": 11
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-10",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1600,
+        "baseline": 5,
+        "zScore": 17.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2000,
+        "baseline": 80,
+        "zScore": 11.2
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-11",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1625,
+        "baseline": 5,
+        "zScore": 17.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2020,
+        "baseline": 80,
+        "zScore": 11.399999999999999
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-12",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1650,
+        "baseline": 5,
+        "zScore": 17.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2040,
+        "baseline": 80,
+        "zScore": 11.6
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-13",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1675,
+        "baseline": 5,
+        "zScore": 18.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2060,
+        "baseline": 80,
+        "zScore": 11.799999999999999
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-14",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1700,
+        "baseline": 5,
+        "zScore": 18.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2080,
+        "baseline": 80,
+        "zScore": 12
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-15",
+    "service": "micross-pay",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1725,
+        "baseline": 5,
+        "zScore": 18.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2100,
+        "baseline": 80,
+        "zScore": 12.2
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-redis connection pool exhausted: 100/100 connections"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-16",
+    "service": "micross-order",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1750,
+        "baseline": 5,
+        "zScore": 18.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2120,
+        "baseline": 80,
+        "zScore": 12.399999999999999
+      }
+    ],
+    "logs": [
+      "[WARN] Upstream micross-order waiting on payment cache response"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-17",
+    "service": "micross-order",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1775,
+        "baseline": 5,
+        "zScore": 18.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2140,
+        "baseline": 80,
+        "zScore": 12.6
+      }
+    ],
+    "logs": [
+      "[WARN] Upstream micross-order waiting on payment cache response"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-18",
+    "service": "micross-order",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1800,
+        "baseline": 5,
+        "zScore": 19.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2160,
+        "baseline": 80,
+        "zScore": 12.799999999999999
+      }
+    ],
+    "logs": [
+      "[WARN] Upstream micross-order waiting on payment cache response"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-19",
+    "service": "micross-order",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1825,
+        "baseline": 5,
+        "zScore": 19.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2180,
+        "baseline": 80,
+        "zScore": 13
+      }
+    ],
+    "logs": [
+      "[WARN] Upstream micross-order waiting on payment cache response"
+    ]
+  },
+  {
+    "id": "GAIA-REDIS-20",
+    "service": "micross-order",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1850,
+        "baseline": 5,
+        "zScore": 19.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 2200,
+        "baseline": 80,
+        "zScore": 13.2
+      }
+    ],
+    "logs": [
+      "[WARN] Upstream micross-order waiting on payment cache response"
+    ]
+  },
+  {
+    "id": "GAIA-DB-01",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2785,
+        "baseline": 6,
+        "zScore": 19.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-02",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2820,
+        "baseline": 6,
+        "zScore": 19.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-03",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2855,
+        "baseline": 6,
+        "zScore": 20.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-04",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2890,
+        "baseline": 6,
+        "zScore": 20.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-05",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2925,
+        "baseline": 6,
+        "zScore": 20.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-06",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2960,
+        "baseline": 6,
+        "zScore": 20.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-07",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2995,
+        "baseline": 6,
+        "zScore": 20.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-08",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3030,
+        "baseline": 6,
+        "zScore": 21.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-09",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3065,
+        "baseline": 6,
+        "zScore": 21.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-10",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3100,
+        "baseline": 6,
+        "zScore": 21.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-11",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3135,
+        "baseline": 6,
+        "zScore": 21.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-12",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3170,
+        "baseline": 6,
+        "zScore": 21.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-13",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3205,
+        "baseline": 6,
+        "zScore": 22.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-14",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3240,
+        "baseline": 6,
+        "zScore": 22.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-15",
+    "service": "micross-inventory",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3275,
+        "baseline": 6,
+        "zScore": 22.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 25,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[WARN] Unindexed table join on micross-db causing IO wait bottleneck",
+      "[ERROR] Slow query execution pool saturated"
+    ]
+  },
+  {
+    "id": "GAIA-DB-16",
+    "service": "micross-gateway",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 135,
+        "baseline": 15,
+        "zScore": 13.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 7.9
+      },
+      {
+        "metric": "db_latency",
+        "value": 380,
+        "baseline": 6,
+        "zScore": 4.5
+      }
+    ],
+    "logs": [
+      "[WARN] Ingress queue depth approaching saturation on clearing routes",
+      "[WARN] Upstream HTTP client retry storm detected"
+    ]
+  },
+  {
+    "id": "GAIA-DB-17",
+    "service": "micross-gateway",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 137,
+        "baseline": 15,
+        "zScore": 13.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 7.9
+      },
+      {
+        "metric": "db_latency",
+        "value": 380,
+        "baseline": 6,
+        "zScore": 4.5
+      }
+    ],
+    "logs": [
+      "[WARN] Ingress queue depth approaching saturation on clearing routes",
+      "[WARN] Upstream HTTP client retry storm detected"
+    ]
+  },
+  {
+    "id": "GAIA-DB-18",
+    "service": "micross-gateway",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 139,
+        "baseline": 15,
+        "zScore": 13.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 7.9
+      },
+      {
+        "metric": "db_latency",
+        "value": 380,
+        "baseline": 6,
+        "zScore": 4.5
+      }
+    ],
+    "logs": [
+      "[WARN] Ingress queue depth approaching saturation on clearing routes",
+      "[WARN] Upstream HTTP client retry storm detected"
+    ]
+  },
+  {
+    "id": "GAIA-DB-19",
+    "service": "micross-gateway",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 141,
+        "baseline": 15,
+        "zScore": 14.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 7.9
+      },
+      {
+        "metric": "db_latency",
+        "value": 380,
+        "baseline": 6,
+        "zScore": 4.5
+      }
+    ],
+    "logs": [
+      "[WARN] Ingress queue depth approaching saturation on clearing routes",
+      "[WARN] Upstream HTTP client retry storm detected"
+    ]
+  },
+  {
+    "id": "GAIA-DB-20",
+    "service": "micross-gateway",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 143,
+        "baseline": 15,
+        "zScore": 14.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 7.9
+      },
+      {
+        "metric": "db_latency",
+        "value": 380,
+        "baseline": 6,
+        "zScore": 4.5
+      }
+    ],
+    "logs": [
+      "[WARN] Ingress queue depth approaching saturation on clearing routes",
+      "[WARN] Upstream HTTP client retry storm detected"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-01",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.6920000000000001,
+        "baseline": 0.005,
+        "zScore": 12.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-02",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.7040000000000001,
+        "baseline": 0.005,
+        "zScore": 12.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-03",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.7160000000000001,
+        "baseline": 0.005,
+        "zScore": 13.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-04",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.7280000000000001,
+        "baseline": 0.005,
+        "zScore": 13.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-05",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.74,
+        "baseline": 0.005,
+        "zScore": 13.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-06",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.752,
+        "baseline": 0.005,
+        "zScore": 13.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-07",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.764,
+        "baseline": 0.005,
+        "zScore": 13.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-08",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.776,
+        "baseline": 0.005,
+        "zScore": 14.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-09",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.788,
+        "baseline": 0.005,
+        "zScore": 14.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-10",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8,
+        "baseline": 0.005,
+        "zScore": 14.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-11",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.812,
+        "baseline": 0.005,
+        "zScore": 14.7
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-12",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8240000000000001,
+        "baseline": 0.005,
+        "zScore": 14.9
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-13",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8360000000000001,
+        "baseline": 0.005,
+        "zScore": 15.1
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-14",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8480000000000001,
+        "baseline": 0.005,
+        "zScore": 15.3
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-15",
+    "service": "micross-pay",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8600000000000001,
+        "baseline": 0.005,
+        "zScore": 15.5
+      },
+      {
+        "metric": "payment_latency",
+        "value": 15,
+        "baseline": 15,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] micross-pay worker process panic: unhandled exception in settlement"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-16",
+    "service": "micross-order",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8720000000000001,
+        "baseline": 0.005,
+        "zScore": 15.7
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-pay returned internal 500 error on settlement webhook"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-17",
+    "service": "micross-order",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8840000000000001,
+        "baseline": 0.005,
+        "zScore": 15.9
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-pay returned internal 500 error on settlement webhook"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-18",
+    "service": "micross-order",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.896,
+        "baseline": 0.005,
+        "zScore": 16.1
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-pay returned internal 500 error on settlement webhook"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-19",
+    "service": "micross-order",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.908,
+        "baseline": 0.005,
+        "zScore": 16.3
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-pay returned internal 500 error on settlement webhook"
+    ]
+  },
+  {
+    "id": "GAIA-PAY-20",
+    "service": "micross-order",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.92,
+        "baseline": 0.005,
+        "zScore": 16.5
+      }
+    ],
+    "logs": [
+      "[ERROR] micross-pay returned internal 500 error on settlement webhook"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-01",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 122.5,
+        "baseline": 15,
+        "zScore": 13
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 30,
+        "zScore": 7.8999999999999995
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-02",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 125,
+        "baseline": 15,
+        "zScore": 13.200000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 8
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-03",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 127.5,
+        "baseline": 15,
+        "zScore": 13.4
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 94,
+        "baseline": 30,
+        "zScore": 8.1
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-04",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 130,
+        "baseline": 15,
+        "zScore": 13.600000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 95,
+        "baseline": 30,
+        "zScore": 8.2
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-05",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 132.5,
+        "baseline": 15,
+        "zScore": 13.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 96,
+        "baseline": 30,
+        "zScore": 8.3
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-06",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 135,
+        "baseline": 15,
+        "zScore": 14
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 97,
+        "baseline": 30,
+        "zScore": 8.4
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-07",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 137.5,
+        "baseline": 15,
+        "zScore": 14.200000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 91,
+        "baseline": 30,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-08",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 140,
+        "baseline": 15,
+        "zScore": 14.4
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 30,
+        "zScore": 8.6
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-09",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 142.5,
+        "baseline": 15,
+        "zScore": 14.600000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 30,
+        "zScore": 8.7
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-10",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 145,
+        "baseline": 15,
+        "zScore": 14.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 94,
+        "baseline": 30,
+        "zScore": 8.8
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-11",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 147.5,
+        "baseline": 15,
+        "zScore": 15
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 95,
+        "baseline": 30,
+        "zScore": 8.9
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-12",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 150,
+        "baseline": 15,
+        "zScore": 15.200000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 96,
+        "baseline": 30,
+        "zScore": 9
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-13",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 152.5,
+        "baseline": 15,
+        "zScore": 15.4
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 97,
+        "baseline": 30,
+        "zScore": 9.1
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-14",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 155,
+        "baseline": 15,
+        "zScore": 15.600000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 91,
+        "baseline": 30,
+        "zScore": 9.2
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-15",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 157.5,
+        "baseline": 15,
+        "zScore": 15.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 30,
+        "zScore": 9.3
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load spike on micross-gateway authentication route"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-16",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 115,
+        "baseline": 15,
+        "zScore": 11.2
+      },
+      {
+        "metric": "redis_latency",
+        "value": 420,
+        "baseline": 5,
+        "zScore": 6.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Elevated checkout volume across gateway routes",
+      "[WARN] Downstream cache socket timeout on session validation"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-17",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 115,
+        "baseline": 15,
+        "zScore": 11.2
+      },
+      {
+        "metric": "redis_latency",
+        "value": 420,
+        "baseline": 5,
+        "zScore": 6.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Elevated checkout volume across gateway routes",
+      "[WARN] Downstream cache socket timeout on session validation"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-18",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 115,
+        "baseline": 15,
+        "zScore": 11.2
+      },
+      {
+        "metric": "redis_latency",
+        "value": 420,
+        "baseline": 5,
+        "zScore": 6.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Elevated checkout volume across gateway routes",
+      "[WARN] Downstream cache socket timeout on session validation"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-19",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 115,
+        "baseline": 15,
+        "zScore": 11.2
+      },
+      {
+        "metric": "redis_latency",
+        "value": 420,
+        "baseline": 5,
+        "zScore": 6.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Elevated checkout volume across gateway routes",
+      "[WARN] Downstream cache socket timeout on session validation"
+    ]
+  },
+  {
+    "id": "GAIA-TRAFFIC-20",
+    "service": "micross-gateway",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 115,
+        "baseline": 15,
+        "zScore": 11.2
+      },
+      {
+        "metric": "redis_latency",
+        "value": 420,
+        "baseline": 5,
+        "zScore": 6.8
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Elevated checkout volume across gateway routes",
+      "[WARN] Downstream cache socket timeout on session validation"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-01",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 819,
+        "baseline": 140,
+        "zScore": 16
+      },
+      {
+        "metric": "payment_latency",
+        "value": 700,
+        "baseline": 80,
+        "zScore": 6
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-02",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 828,
+        "baseline": 140,
+        "zScore": 16.2
+      },
+      {
+        "metric": "payment_latency",
+        "value": 720,
+        "baseline": 80,
+        "zScore": 6.1000000000000005
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-03",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 837,
+        "baseline": 140,
+        "zScore": 16.400000000000002
+      },
+      {
+        "metric": "payment_latency",
+        "value": 740,
+        "baseline": 80,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-04",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 846,
+        "baseline": 140,
+        "zScore": 16.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 760,
+        "baseline": 80,
+        "zScore": 6.300000000000001
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-05",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 855,
+        "baseline": 140,
+        "zScore": 16.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 780,
+        "baseline": 80,
+        "zScore": 6.4
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-06",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 864,
+        "baseline": 140,
+        "zScore": 17
+      },
+      {
+        "metric": "payment_latency",
+        "value": 800,
+        "baseline": 80,
+        "zScore": 6.5
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-07",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 873,
+        "baseline": 140,
+        "zScore": 17.2
+      },
+      {
+        "metric": "payment_latency",
+        "value": 820,
+        "baseline": 80,
+        "zScore": 6.6000000000000005
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-08",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 882,
+        "baseline": 140,
+        "zScore": 17.400000000000002
+      },
+      {
+        "metric": "payment_latency",
+        "value": 840,
+        "baseline": 80,
+        "zScore": 6.7
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-09",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 891,
+        "baseline": 140,
+        "zScore": 17.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 860,
+        "baseline": 80,
+        "zScore": 6.800000000000001
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-10",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 900,
+        "baseline": 140,
+        "zScore": 17.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 880,
+        "baseline": 80,
+        "zScore": 6.9
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-11",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 909,
+        "baseline": 140,
+        "zScore": 18
+      },
+      {
+        "metric": "payment_latency",
+        "value": 900,
+        "baseline": 80,
+        "zScore": 7
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-12",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 918,
+        "baseline": 140,
+        "zScore": 18.200000000000003
+      },
+      {
+        "metric": "payment_latency",
+        "value": 920,
+        "baseline": 80,
+        "zScore": 7.1000000000000005
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-13",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 927,
+        "baseline": 140,
+        "zScore": 18.400000000000002
+      },
+      {
+        "metric": "payment_latency",
+        "value": 940,
+        "baseline": 80,
+        "zScore": 7.2
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-14",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 936,
+        "baseline": 140,
+        "zScore": 18.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 960,
+        "baseline": 80,
+        "zScore": 7.300000000000001
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-15",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 945,
+        "baseline": 140,
+        "zScore": 18.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 980,
+        "baseline": 80,
+        "zScore": 7.4
+      }
+    ],
+    "logs": [
+      "[WARN] micross-pay near heap OOM limit (890MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-16",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 954,
+        "baseline": 140,
+        "zScore": 19
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1000,
+        "baseline": 80,
+        "zScore": 7.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 84,
+        "baseline": 25,
+        "zScore": 5.4
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 850ms mark on micross-pay",
+      "[WARN] Memory retention rate elevated without release"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-17",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 963,
+        "baseline": 140,
+        "zScore": 19.200000000000003
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1020,
+        "baseline": 80,
+        "zScore": 7.6000000000000005
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 84,
+        "baseline": 25,
+        "zScore": 5.4
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 850ms mark on micross-pay",
+      "[WARN] Memory retention rate elevated without release"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-18",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 972,
+        "baseline": 140,
+        "zScore": 19.400000000000002
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1040,
+        "baseline": 80,
+        "zScore": 7.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 84,
+        "baseline": 25,
+        "zScore": 5.4
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 850ms mark on micross-pay",
+      "[WARN] Memory retention rate elevated without release"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-19",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 981,
+        "baseline": 140,
+        "zScore": 19.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1060,
+        "baseline": 80,
+        "zScore": 7.800000000000001
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 84,
+        "baseline": 25,
+        "zScore": 5.4
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 850ms mark on micross-pay",
+      "[WARN] Memory retention rate elevated without release"
+    ]
+  },
+  {
+    "id": "GAIA-MEM-20",
+    "service": "micross-pay",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 990,
+        "baseline": 140,
+        "zScore": 19.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 1080,
+        "baseline": 80,
+        "zScore": 7.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 84,
+        "baseline": 25,
+        "zScore": 5.4
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 850ms mark on micross-pay",
+      "[WARN] Memory retention rate elevated without release"
+    ]
+  }
+]

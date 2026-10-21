@@ -1,0 +1,2387 @@
+[
+  {
+    "id": "RCAEVAL-REDIS-01",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1420,
+        "baseline": 5,
+        "zScore": 16.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1925,
+        "baseline": 40,
+        "zScore": 11.2
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-02",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1440,
+        "baseline": 5,
+        "zScore": 16.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1950,
+        "baseline": 40,
+        "zScore": 11.4
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-03",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1460,
+        "baseline": 5,
+        "zScore": 16.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1975,
+        "baseline": 40,
+        "zScore": 11.6
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-04",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1480,
+        "baseline": 5,
+        "zScore": 16.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2000,
+        "baseline": 40,
+        "zScore": 11.8
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-05",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1500,
+        "baseline": 5,
+        "zScore": 17
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2025,
+        "baseline": 40,
+        "zScore": 12
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-06",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1520,
+        "baseline": 5,
+        "zScore": 17.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2050,
+        "baseline": 40,
+        "zScore": 12.2
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-07",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1540,
+        "baseline": 5,
+        "zScore": 17.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2075,
+        "baseline": 40,
+        "zScore": 12.4
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-08",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1560,
+        "baseline": 5,
+        "zScore": 17.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2100,
+        "baseline": 40,
+        "zScore": 12.6
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-09",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1580,
+        "baseline": 5,
+        "zScore": 17.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2125,
+        "baseline": 40,
+        "zScore": 12.8
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-10",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1600,
+        "baseline": 5,
+        "zScore": 18
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2150,
+        "baseline": 40,
+        "zScore": 13
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-11",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1620,
+        "baseline": 5,
+        "zScore": 18.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2175,
+        "baseline": 40,
+        "zScore": 13.2
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-12",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1640,
+        "baseline": 5,
+        "zScore": 18.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2200,
+        "baseline": 40,
+        "zScore": 13.4
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-13",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1660,
+        "baseline": 5,
+        "zScore": 18.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2225,
+        "baseline": 40,
+        "zScore": 13.6
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-14",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1680,
+        "baseline": 5,
+        "zScore": 18.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2250,
+        "baseline": 40,
+        "zScore": 13.8
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-15",
+    "service": "cartservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1700,
+        "baseline": 5,
+        "zScore": 19
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2275,
+        "baseline": 40,
+        "zScore": 14
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart connection pool exhausted: maxclients 100 reached"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-16",
+    "service": "checkoutservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1720,
+        "baseline": 5,
+        "zScore": 19.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2300,
+        "baseline": 40,
+        "zScore": 14.2
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 2400,
+        "baseline": 120,
+        "zScore": 9.5
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart socket pool exhausted on checkout retrieval",
+      "[WARN] Cart query deadline exceeded"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-17",
+    "service": "checkoutservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1740,
+        "baseline": 5,
+        "zScore": 19.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2325,
+        "baseline": 40,
+        "zScore": 14.4
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 2400,
+        "baseline": 120,
+        "zScore": 9.5
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart socket pool exhausted on checkout retrieval",
+      "[WARN] Cart query deadline exceeded"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-18",
+    "service": "checkoutservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1760,
+        "baseline": 5,
+        "zScore": 19.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2350,
+        "baseline": 40,
+        "zScore": 14.6
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 2400,
+        "baseline": 120,
+        "zScore": 9.5
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart socket pool exhausted on checkout retrieval",
+      "[WARN] Cart query deadline exceeded"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-19",
+    "service": "checkoutservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1780,
+        "baseline": 5,
+        "zScore": 19.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2375,
+        "baseline": 40,
+        "zScore": 14.8
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 2400,
+        "baseline": 120,
+        "zScore": 9.5
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart socket pool exhausted on checkout retrieval",
+      "[WARN] Cart query deadline exceeded"
+    ]
+  },
+  {
+    "id": "RCAEVAL-REDIS-20",
+    "service": "checkoutservice",
+    "truth": "redis",
+    "symptoms": [
+      {
+        "metric": "redis_latency",
+        "value": 1800,
+        "baseline": 5,
+        "zScore": 20
+      },
+      {
+        "metric": "cart_latency",
+        "value": 2400,
+        "baseline": 40,
+        "zScore": 15
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 2400,
+        "baseline": 120,
+        "zScore": 9.5
+      }
+    ],
+    "logs": [
+      "[ERROR] redis-cart socket pool exhausted on checkout retrieval",
+      "[WARN] Cart query deadline exceeded"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-01",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2830,
+        "baseline": 6,
+        "zScore": 20.2
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3125,
+        "baseline": 15,
+        "zScore": 15.2
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-02",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2860,
+        "baseline": 6,
+        "zScore": 20.4
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3150,
+        "baseline": 15,
+        "zScore": 15.4
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-03",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2890,
+        "baseline": 6,
+        "zScore": 20.6
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3175,
+        "baseline": 15,
+        "zScore": 15.6
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-04",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2920,
+        "baseline": 6,
+        "zScore": 20.8
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3200,
+        "baseline": 15,
+        "zScore": 15.8
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-05",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2950,
+        "baseline": 6,
+        "zScore": 21
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3225,
+        "baseline": 15,
+        "zScore": 16
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-06",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 2980,
+        "baseline": 6,
+        "zScore": 21.2
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3250,
+        "baseline": 15,
+        "zScore": 16.2
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-07",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3010,
+        "baseline": 6,
+        "zScore": 21.4
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3275,
+        "baseline": 15,
+        "zScore": 16.4
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-08",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3040,
+        "baseline": 6,
+        "zScore": 21.6
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3300,
+        "baseline": 15,
+        "zScore": 16.6
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-09",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3070,
+        "baseline": 6,
+        "zScore": 21.8
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3325,
+        "baseline": 15,
+        "zScore": 16.8
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-10",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3100,
+        "baseline": 6,
+        "zScore": 22
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3350,
+        "baseline": 15,
+        "zScore": 17
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-11",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3130,
+        "baseline": 6,
+        "zScore": 22.2
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3375,
+        "baseline": 15,
+        "zScore": 17.2
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-12",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3160,
+        "baseline": 6,
+        "zScore": 22.4
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3400,
+        "baseline": 15,
+        "zScore": 17.4
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-13",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3190,
+        "baseline": 6,
+        "zScore": 22.6
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3425,
+        "baseline": 15,
+        "zScore": 17.6
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-14",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3220,
+        "baseline": 6,
+        "zScore": 22.8
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3450,
+        "baseline": 15,
+        "zScore": 17.8
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-15",
+    "service": "productcatalogservice",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3250,
+        "baseline": 6,
+        "zScore": 23
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3475,
+        "baseline": 15,
+        "zScore": 18
+      }
+    ],
+    "logs": [
+      "[WARN] COLLSCAN detected on collection product_catalog",
+      "[ERROR] Query execution lock timeout"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-16",
+    "service": "frontend",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3280,
+        "baseline": 6,
+        "zScore": 23.2
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3500,
+        "baseline": 15,
+        "zScore": 18.2
+      },
+      {
+        "metric": "request_rate",
+        "value": 95,
+        "baseline": 15,
+        "zScore": 8.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 88,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Slower query responses recorded on catalog batch",
+      "[WARN] Ingress queue depth rising"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-17",
+    "service": "frontend",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3310,
+        "baseline": 6,
+        "zScore": 23.4
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3525,
+        "baseline": 15,
+        "zScore": 18.4
+      },
+      {
+        "metric": "request_rate",
+        "value": 95,
+        "baseline": 15,
+        "zScore": 8.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 88,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Slower query responses recorded on catalog batch",
+      "[WARN] Ingress queue depth rising"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-18",
+    "service": "frontend",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3340,
+        "baseline": 6,
+        "zScore": 23.6
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3550,
+        "baseline": 15,
+        "zScore": 18.6
+      },
+      {
+        "metric": "request_rate",
+        "value": 95,
+        "baseline": 15,
+        "zScore": 8.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 88,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Slower query responses recorded on catalog batch",
+      "[WARN] Ingress queue depth rising"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-19",
+    "service": "frontend",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3370,
+        "baseline": 6,
+        "zScore": 23.8
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3575,
+        "baseline": 15,
+        "zScore": 18.8
+      },
+      {
+        "metric": "request_rate",
+        "value": 95,
+        "baseline": 15,
+        "zScore": 8.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 88,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Slower query responses recorded on catalog batch",
+      "[WARN] Ingress queue depth rising"
+    ]
+  },
+  {
+    "id": "RCAEVAL-DB-20",
+    "service": "frontend",
+    "truth": "mongodb",
+    "symptoms": [
+      {
+        "metric": "db_latency",
+        "value": 3400,
+        "baseline": 6,
+        "zScore": 24
+      },
+      {
+        "metric": "catalog_latency",
+        "value": 3600,
+        "baseline": 15,
+        "zScore": 19
+      },
+      {
+        "metric": "request_rate",
+        "value": 95,
+        "baseline": 15,
+        "zScore": 8.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 88,
+        "baseline": 30,
+        "zScore": 6.2
+      }
+    ],
+    "logs": [
+      "[WARN] Slower query responses recorded on catalog batch",
+      "[WARN] Ingress queue depth rising"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-01",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.71,
+        "baseline": 0.005,
+        "zScore": 13.2
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-02",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.72,
+        "baseline": 0.005,
+        "zScore": 13.4
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-03",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.73,
+        "baseline": 0.005,
+        "zScore": 13.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-04",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.74,
+        "baseline": 0.005,
+        "zScore": 13.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-05",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.75,
+        "baseline": 0.005,
+        "zScore": 14
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-06",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.76,
+        "baseline": 0.005,
+        "zScore": 14.2
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-07",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.77,
+        "baseline": 0.005,
+        "zScore": 14.4
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-08",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.7799999999999999,
+        "baseline": 0.005,
+        "zScore": 14.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-09",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.7899999999999999,
+        "baseline": 0.005,
+        "zScore": 14.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-10",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.7999999999999999,
+        "baseline": 0.005,
+        "zScore": 15
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-11",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8099999999999999,
+        "baseline": 0.005,
+        "zScore": 15.2
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-12",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.82,
+        "baseline": 0.005,
+        "zScore": 15.4
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-13",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.83,
+        "baseline": 0.005,
+        "zScore": 15.6
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-14",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.84,
+        "baseline": 0.005,
+        "zScore": 15.8
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-15",
+    "service": "paymentservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.85,
+        "baseline": 0.005,
+        "zScore": 16
+      },
+      {
+        "metric": "payment_latency",
+        "value": 16,
+        "baseline": 16,
+        "zScore": 0
+      }
+    ],
+    "logs": [
+      "[FATAL] SIGSEGV in paymentservice transaction tokenization routine"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-16",
+    "service": "checkoutservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.86,
+        "baseline": 0.005,
+        "zScore": 16.2
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 450,
+        "baseline": 120,
+        "zScore": 4.2
+      }
+    ],
+    "logs": [
+      "[ERROR] Upstream paymentservice returned DEADLINE_EXCEEDED on Charge call"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-17",
+    "service": "checkoutservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.87,
+        "baseline": 0.005,
+        "zScore": 16.4
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 450,
+        "baseline": 120,
+        "zScore": 4.2
+      }
+    ],
+    "logs": [
+      "[ERROR] Upstream paymentservice returned DEADLINE_EXCEEDED on Charge call"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-18",
+    "service": "checkoutservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8799999999999999,
+        "baseline": 0.005,
+        "zScore": 16.6
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 450,
+        "baseline": 120,
+        "zScore": 4.2
+      }
+    ],
+    "logs": [
+      "[ERROR] Upstream paymentservice returned DEADLINE_EXCEEDED on Charge call"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-19",
+    "service": "checkoutservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8899999999999999,
+        "baseline": 0.005,
+        "zScore": 16.8
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 450,
+        "baseline": 120,
+        "zScore": 4.2
+      }
+    ],
+    "logs": [
+      "[ERROR] Upstream paymentservice returned DEADLINE_EXCEEDED on Charge call"
+    ]
+  },
+  {
+    "id": "RCAEVAL-PAY-20",
+    "service": "checkoutservice",
+    "truth": "payment-service",
+    "symptoms": [
+      {
+        "metric": "error_rate",
+        "value": 0.8999999999999999,
+        "baseline": 0.005,
+        "zScore": 17
+      },
+      {
+        "metric": "checkout_latency",
+        "value": 450,
+        "baseline": 120,
+        "zScore": 4.2
+      }
+    ],
+    "logs": [
+      "[ERROR] Upstream paymentservice returned DEADLINE_EXCEEDED on Charge call"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-01",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 112,
+        "baseline": 15,
+        "zScore": 11.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 90,
+        "baseline": 35,
+        "zScore": 7.1
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-02",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 114,
+        "baseline": 15,
+        "zScore": 11.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 91,
+        "baseline": 35,
+        "zScore": 7.2
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-03",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 116,
+        "baseline": 15,
+        "zScore": 12.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 35,
+        "zScore": 7.3
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-04",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 118,
+        "baseline": 15,
+        "zScore": 12.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 35,
+        "zScore": 7.4
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-05",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 120,
+        "baseline": 15,
+        "zScore": 12.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 94,
+        "baseline": 35,
+        "zScore": 7.5
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-06",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 122,
+        "baseline": 15,
+        "zScore": 12.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 95,
+        "baseline": 35,
+        "zScore": 7.6
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-07",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 124,
+        "baseline": 15,
+        "zScore": 12.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 96,
+        "baseline": 35,
+        "zScore": 7.7
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-08",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 126,
+        "baseline": 15,
+        "zScore": 13.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 35,
+        "zScore": 7.8
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-09",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 128,
+        "baseline": 15,
+        "zScore": 13.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 90,
+        "baseline": 35,
+        "zScore": 7.9
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-10",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 130,
+        "baseline": 15,
+        "zScore": 13.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 91,
+        "baseline": 35,
+        "zScore": 8
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-11",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 132,
+        "baseline": 15,
+        "zScore": 13.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 35,
+        "zScore": 8.1
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-12",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 134,
+        "baseline": 15,
+        "zScore": 13.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 35,
+        "zScore": 8.2
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-13",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 136,
+        "baseline": 15,
+        "zScore": 14.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 94,
+        "baseline": 35,
+        "zScore": 8.3
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-14",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 138,
+        "baseline": 15,
+        "zScore": 14.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 95,
+        "baseline": 35,
+        "zScore": 8.4
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-15",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 140,
+        "baseline": 15,
+        "zScore": 14.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 96,
+        "baseline": 35,
+        "zScore": 8.5
+      }
+    ],
+    "logs": [
+      "[INFO] Ingress load balancer reporting flash sale traffic surge"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-16",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 142,
+        "baseline": 15,
+        "zScore": 14.7
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 89,
+        "baseline": 35,
+        "zScore": 8.6
+      },
+      {
+        "metric": "redis_latency",
+        "value": 160,
+        "baseline": 5,
+        "zScore": 3.5
+      }
+    ],
+    "logs": [
+      "[WARN] High request volume across product catalog and checkout endpoints",
+      "[WARN] Redis socket latency elevated under load"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-17",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 144,
+        "baseline": 15,
+        "zScore": 14.9
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 90,
+        "baseline": 35,
+        "zScore": 8.7
+      },
+      {
+        "metric": "redis_latency",
+        "value": 160,
+        "baseline": 5,
+        "zScore": 3.5
+      }
+    ],
+    "logs": [
+      "[WARN] High request volume across product catalog and checkout endpoints",
+      "[WARN] Redis socket latency elevated under load"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-18",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 146,
+        "baseline": 15,
+        "zScore": 15.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 91,
+        "baseline": 35,
+        "zScore": 8.8
+      },
+      {
+        "metric": "redis_latency",
+        "value": 160,
+        "baseline": 5,
+        "zScore": 3.5
+      }
+    ],
+    "logs": [
+      "[WARN] High request volume across product catalog and checkout endpoints",
+      "[WARN] Redis socket latency elevated under load"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-19",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 148,
+        "baseline": 15,
+        "zScore": 15.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 92,
+        "baseline": 35,
+        "zScore": 8.9
+      },
+      {
+        "metric": "redis_latency",
+        "value": 160,
+        "baseline": 5,
+        "zScore": 3.5
+      }
+    ],
+    "logs": [
+      "[WARN] High request volume across product catalog and checkout endpoints",
+      "[WARN] Redis socket latency elevated under load"
+    ]
+  },
+  {
+    "id": "RCAEVAL-TRAFFIC-20",
+    "service": "frontend",
+    "truth": "traffic",
+    "symptoms": [
+      {
+        "metric": "request_rate",
+        "value": 150,
+        "baseline": 15,
+        "zScore": 15.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 93,
+        "baseline": 35,
+        "zScore": 9
+      },
+      {
+        "metric": "redis_latency",
+        "value": 160,
+        "baseline": 5,
+        "zScore": 3.5
+      }
+    ],
+    "logs": [
+      "[WARN] High request volume across product catalog and checkout endpoints",
+      "[WARN] Redis socket latency elevated under load"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-01",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 828,
+        "baseline": 140,
+        "zScore": 16.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 765,
+        "baseline": 40,
+        "zScore": 6.6
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-02",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 836,
+        "baseline": 140,
+        "zScore": 16.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 780,
+        "baseline": 40,
+        "zScore": 6.7
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-03",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 844,
+        "baseline": 140,
+        "zScore": 16.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 795,
+        "baseline": 40,
+        "zScore": 6.8
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-04",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 852,
+        "baseline": 140,
+        "zScore": 16.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 810,
+        "baseline": 40,
+        "zScore": 6.9
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-05",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 860,
+        "baseline": 140,
+        "zScore": 17
+      },
+      {
+        "metric": "cart_latency",
+        "value": 825,
+        "baseline": 40,
+        "zScore": 7
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-06",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 868,
+        "baseline": 140,
+        "zScore": 17.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 840,
+        "baseline": 40,
+        "zScore": 7.1
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-07",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 876,
+        "baseline": 140,
+        "zScore": 17.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 855,
+        "baseline": 40,
+        "zScore": 7.2
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-08",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 884,
+        "baseline": 140,
+        "zScore": 17.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 870,
+        "baseline": 40,
+        "zScore": 7.3
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-09",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 892,
+        "baseline": 140,
+        "zScore": 17.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 885,
+        "baseline": 40,
+        "zScore": 7.4
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-10",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 900,
+        "baseline": 140,
+        "zScore": 18
+      },
+      {
+        "metric": "cart_latency",
+        "value": 900,
+        "baseline": 40,
+        "zScore": 7.5
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-11",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 908,
+        "baseline": 140,
+        "zScore": 18.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 915,
+        "baseline": 40,
+        "zScore": 7.6
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-12",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 916,
+        "baseline": 140,
+        "zScore": 18.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 930,
+        "baseline": 40,
+        "zScore": 7.7
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-13",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 924,
+        "baseline": 140,
+        "zScore": 18.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 945,
+        "baseline": 40,
+        "zScore": 7.8
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-14",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 932,
+        "baseline": 140,
+        "zScore": 18.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 960,
+        "baseline": 40,
+        "zScore": 7.9
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-15",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 940,
+        "baseline": 140,
+        "zScore": 19
+      },
+      {
+        "metric": "cart_latency",
+        "value": 975,
+        "baseline": 40,
+        "zScore": 8
+      }
+    ],
+    "logs": [
+      "[WARN] Near heap OOM limit (cartservice 900MB/1024MB allocated)"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-16",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 948,
+        "baseline": 140,
+        "zScore": 19.2
+      },
+      {
+        "metric": "cart_latency",
+        "value": 990,
+        "baseline": 40,
+        "zScore": 8.1
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 85,
+        "baseline": 30,
+        "zScore": 5.8
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 900ms mark",
+      "[WARN] JVM thread execution suspended during mark-sweep phase"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-17",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 956,
+        "baseline": 140,
+        "zScore": 19.4
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1005,
+        "baseline": 40,
+        "zScore": 8.2
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 85,
+        "baseline": 30,
+        "zScore": 5.8
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 900ms mark",
+      "[WARN] JVM thread execution suspended during mark-sweep phase"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-18",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 964,
+        "baseline": 140,
+        "zScore": 19.6
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1020,
+        "baseline": 40,
+        "zScore": 8.3
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 85,
+        "baseline": 30,
+        "zScore": 5.8
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 900ms mark",
+      "[WARN] JVM thread execution suspended during mark-sweep phase"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-19",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 972,
+        "baseline": 140,
+        "zScore": 19.8
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1035,
+        "baseline": 40,
+        "zScore": 8.4
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 85,
+        "baseline": 30,
+        "zScore": 5.8
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 900ms mark",
+      "[WARN] JVM thread execution suspended during mark-sweep phase"
+    ]
+  },
+  {
+    "id": "RCAEVAL-MEM-20",
+    "service": "cartservice",
+    "truth": "memory_leak",
+    "symptoms": [
+      {
+        "metric": "memory_mb",
+        "value": 980,
+        "baseline": 140,
+        "zScore": 20
+      },
+      {
+        "metric": "cart_latency",
+        "value": 1050,
+        "baseline": 40,
+        "zScore": 8.5
+      },
+      {
+        "metric": "cpu_percent",
+        "value": 85,
+        "baseline": 30,
+        "zScore": 5.8
+      }
+    ],
+    "logs": [
+      "[WARN] Garbage collection pause exceeded 900ms mark",
+      "[WARN] JVM thread execution suspended during mark-sweep phase"
+    ]
+  }
+]

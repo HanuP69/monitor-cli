@@ -1,0 +1,12 @@
+{
+  "name": "nexus-services",
+  "version": "1.0.0",
+  "description": "Simulated Microservices for Nexus Incident Platform",
+  "type": "module",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4"
+  }
+}
