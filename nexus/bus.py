@@ -194,16 +194,33 @@ def claim_stale(stream: str, group: str, consumer: str, min_idle_ms: int,
     """Reclaim messages abandoned by a dead consumer (XAUTOCLAIM).
 
     This is the mechanism that makes a killed worker's message recoverable.
+    A message that was delivered but never acknowledged sits in the group's
+    pending entries list; once it has been idle for longer than
+    `min_idle_ms`, another consumer may claim it.
+
+    The idle timeout is what distinguishes this from the ordinary
+    at-least-once redelivery: a redelivery happens because the consumer
+    *asked* for it, whereas a claim happens because the previous owner
+    stopped asking.
     """
     result = get_client(settings).xautoclaim(
         stream, group, consumer, min_idle_ms, start_id, count=count
     )
-    # redis-py 5.x returns (next_start_id, [(id, fields)], [deleted_ids]).
-    if isinstance(result, tuple):
-        entries = result[1] if len(result) > 1 else []
-    else:  # pragma: no cover - older redis-py shape
-        entries = result
-    return [(entry_id, fields) for entry_id, fields in entries]
+    # redis-py returns [next_start_id, [(id, fields)], [deleted_ids]].
+    # The container type varies between versions — it is a tuple in some and
+    # a list in others — so the shape is checked by content rather than by
+    # type. Getting this wrong unpacks the whole three-element result as if
+    # it were a list of message pairs, which fails at the first message.
+    entries = result
+    if isinstance(result, (list, tuple)) and len(result) >= 2 \
+            and isinstance(result[1], (list, tuple)):
+        entries = result[1]
+
+    messages = []
+    for entry in entries or []:
+        if isinstance(entry, (list, tuple)) and len(entry) == 2:
+            messages.append((entry[0], entry[1]))
+    return messages
 
 
 def pending_count(stream: str, group: str, settings: Settings | None = None) -> int:

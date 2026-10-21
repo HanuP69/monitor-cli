@@ -24,8 +24,9 @@ dependencies = [
 
 [project.optional-dependencies]
 agent = [
-    "langgraph>=0.2",
+    "langgraph>=1.2",
     "langchain-core>=0.3",
+    "langgraph-checkpoint-postgres>=3.0,<4",
 ]
 embedding = [
     "sentence-transformers>=2.5",

@@ -405,6 +405,117 @@ def worker_status(as_json: bool = typer.Option(False, "--json", help="Machine-re
 
 
 # ---------------------------------------------------------------------------
+# chaos
+# ---------------------------------------------------------------------------
+
+def chaos_list(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
+    """List the reliability scenarios in the catalogue."""
+    from .. import chaos
+
+    scenarios = chaos.list_scenarios()
+    if as_json:
+        render.emit(scenarios, True)
+        return
+
+    render.banner("NEXUS // CHAOS SCENARIO CATALOGUE")
+    rows = [[s["id"], s["layer"], s["description"]] for s in scenarios]
+    render.table(["SCENARIO", "LAYER", "WHAT IT BREAKS"], rows)
+    render.note("")
+    render.note("Run one with:  nexus chaos test <scenario>")
+
+
+def chaos_test(
+    scenario: Optional[str] = typer.Option(None, "--scenario", help="Scenario id."),
+    suite: Optional[str] = typer.Option(None, "--suite", help="Run a whole suite."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Inject a failure and report what the system did about it.
+
+    These are demonstrations, not assertions: the scenario breaks something
+    and then measures the outcome.
+    """
+    from .. import chaos
+
+    if suite:
+        if suite != "reliability":
+            render.fail(f"unknown suite '{suite}'. Known: reliability")
+        reports = []
+        for scenario_id in chaos.SCENARIOS:
+            render.banner(f"NEXUS // CHAOS: {scenario_id}", "injecting the failure")
+            report = chaos.run(scenario_id)
+            _render_chaos_report(report)
+            reports.append(report)
+
+        passed = sum(1 for r in reports if r.get("passed"))
+        render.banner(f"NEXUS // CHAOS SUITE 'reliability'",
+                      f"{passed}/{len(reports)} scenario(s) passed")
+        if as_json:
+            render.emit(reports, True)
+        return
+
+    if not scenario:
+        render.fail("specify a scenario with --scenario, or a suite with --suite")
+        return
+
+    try:
+        report = chaos.run(scenario)
+    except KeyError as exc:
+        render.fail(str(exc))
+        return
+
+    if as_json:
+        render.emit(report, True)
+        return
+
+    _render_chaos_report(report)
+
+
+def _render_chaos_report(report: dict[str, Any]) -> None:
+    render.banner(f"NEXUS // CHAOS: {report.get('scenario', 'unknown')}",
+                  report.get("injected", ""))
+    if report.get("error"):
+        render.note(f"[ERROR] {report['error']}")
+        return
+
+    for check in report.get("checks", []):
+        mark = "PASS" if check["passed"] else "FAIL"
+        render.note(f"  [{mark}] {check['name']}  observed={check['observed']} "
+                    f"expected={check['expected']}")
+
+    verdict = "PASSED" if report.get("passed") else "FAILED"
+    render.note("")
+    render.note(f"  RESULT: {verdict}  ({report.get('duration_seconds', '?')}s)")
+
+
+# ---------------------------------------------------------------------------
+# knowledge
+# ---------------------------------------------------------------------------
+
+def knowledge_search(
+    query: str = typer.Argument(..., help="What to search for."),
+    top_k: int = typer.Option(5, "--top-k", help="How many documents to return."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Search the runbook and postmortem knowledge base."""
+    from .. import knowledge
+
+    documents = knowledge.search(query, top_k=top_k)
+    if as_json:
+        render.emit(documents, True)
+        return
+
+    render.banner("NEXUS // KNOWLEDGE BASE", f'query: "{query}"')
+    if not documents:
+        render.note("[NO DOCUMENTS MATCHED]")
+        return
+
+    for document in documents:
+        render.section(f"{document['title']}")
+        render.note(f"  type: {document['doc_type']}   path: {document['path']}")
+        render.note(f"  {knowledge.excerpt(document, 400)}")
+
+
+# ---------------------------------------------------------------------------
 # traces
 # ---------------------------------------------------------------------------
 

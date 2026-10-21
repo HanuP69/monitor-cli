@@ -99,6 +99,20 @@ class Settings:
         default_factory=lambda: _env("NEXUS_WORKER_NAME", "worker-1")
     )
     lease_seconds: int = field(default_factory=lambda: _env_int("NEXUS_LEASE_SECONDS", 30))
+    # How long a message must sit unacknowledged before another worker may
+    # reclaim it. This is the idle timeout that makes a dead worker's
+    # message recoverable.
+    claim_idle_ms: int = field(default_factory=lambda: _env_int("NEXUS_CLAIM_IDLE_MS", 10000))
+
+    # --- chaos -------------------------------------------------------------
+    # Deliberate failure injection. Used to prove that the recovery paths
+    # work, rather than asserting that they would.
+    chaos_crash_after_read: bool = field(
+        default_factory=lambda: _env_bool("NEXUS_CHAOS_CRASH_AFTER_READ", False)
+    )
+    chaos_crash_after_persist: bool = field(
+        default_factory=lambda: _env_bool("NEXUS_CHAOS_CRASH_AFTER_PERSIST", False)
+    )
 
     # --- observability -----------------------------------------------------
     log_level: str = field(default_factory=lambda: _env("NEXUS_LOG_LEVEL", "INFO"))

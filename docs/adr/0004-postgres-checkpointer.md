@@ -74,3 +74,50 @@ conditional update, not by the checkpointer.
   those side effects is remediation, this is not acceptable.
 - *Redis-backed checkpointer.* Redis is not durable-by-default; it would
   reintroduce the "restart loses state" failure the redesign is fixing.
+
+---
+
+## What was built (Phase 4)
+
+`nexus/workflow.py` is a LangGraph graph checkpointed in PostgreSQL through
+`langgraph-checkpoint-postgres`. The checkpointer's tables are
+`checkpoints`, `checkpoint_writes`, `checkpoint_blobs` and
+`checkpoint_migrations`.
+
+### Resume, not restart
+
+The distinction is the whole point, and it is easy to get wrong:
+
+```python
+# WRONG — this starts a NEW pass through the graph. The `collect` node runs
+# again, and because the evidence channel accumulates, the incident ends up
+# with two rounds of evidence for one investigation.
+graph.invoke(initial_state, config)
+
+# RIGHT — continue from the checkpoint. Nothing already done is redone.
+graph.invoke(None, config)
+```
+
+`workflow.run()` chooses between them by asking the checkpointer whether a
+checkpoint already exists for the thread. The thread id is the incident id,
+so a second investigation of the same incident continues the first one.
+
+### The branches
+
+| Outcome | Meaning | Next node |
+| --- | --- | --- |
+| `ambiguous` | the top two hypotheses are too close to separate | `gather_more` |
+| `knowledge_gap` | the cause has no runbook in the knowledge base | `report_gap` |
+| `diagnosed` | the cause is clear and actionable | `propose` |
+
+The order matters: ambiguity is checked first, because gathering more
+evidence is cheap and may resolve what would otherwise be reported as a
+gap.
+
+### What the checkpointer stores
+
+The checkpoint holds the *work*: the symptoms, the accumulated evidence,
+the topology, the candidate posteriors, the round counter and the notes.
+It does **not** hold the incident status, the diagnosis row, or anything
+else that lives in a NEXUS table — those are written by the worker in its
+own transaction, so the two stores cannot disagree about what happened.

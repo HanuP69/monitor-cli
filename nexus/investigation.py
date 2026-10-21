@@ -1,14 +1,14 @@
-"""The investigation.
+"""Evidence collection.
 
-Given an incident, collect evidence, run the diagnosis over it, and return a
-result that can be persisted with full provenance.
+Given an incident, gather the evidence that bears on it. The collection is
+**deterministic** — it reads what happened — and it is deliberately
+separate from the reasoning, which is probabilistic.
 
-The separation matters: **collecting evidence** and **reasoning over it**
-are different jobs, and only the second one is probabilistic. The collector
-is deterministic — it reads what happened. The engine is the part that
-assigns a probability to a cause.
+Separating them matters for two reasons. The reasoning can be evaluated
+without an incident (ADR 0006), and the evidence can be audited without
+trusting the reasoning.
 
-## What evidence is available
+## What is collected
 
 | Kind | Source | What it establishes |
 | --- | --- | --- |
@@ -18,16 +18,15 @@ assigns a probability to a cause.
 | `trace` | `spans` | which requests were running through the affected component, and how long they took |
 
 The trace evidence is what makes request-level attribution possible even
-before the attribution engine exists: the investigator looks at the spans
+before the attribution engine exists: the collector looks at the spans
 belonging to the affected component in the window around the incident and
-reports the slowest ones. Those are the candidate trigger requests.
+reports the slowest ones. Those are the *candidate* trigger requests.
 
-## What it deliberately does not do
+## Rounds
 
-It does not claim causation. The engine produces a *ranked hypothesis with
-a probability*, and the workflow decides what to do about the gap between
-the top two hypotheses. That decision belongs to Phase 4's workflow, not
-here.
+The collector supports a **wider** second round: a longer lookback and a
+larger trace budget. That is what the workflow's "the evidence is
+ambiguous, gather more" branch uses.
 """
 
 from __future__ import annotations
@@ -48,8 +47,13 @@ log = logging.getLogger(__name__)
 LOOKBEHIND_SECONDS = 120
 LOOKAHEAD_SECONDS = 30
 
+# A wider net, for the second round.
+WIDE_LOOKBEHIND_SECONDS = 600
+WIDE_LOOKAHEAD_SECONDS = 120
+
 # How many trace spans to report as candidate trigger requests.
 MAX_TRACE_EVIDENCE = 5
+MAX_TRACE_EVIDENCE_WIDE = 20
 
 
 @dataclass
@@ -77,57 +81,33 @@ class EvidenceItem:
 
 
 @dataclass
-class InvestigationResult:
+class Collected:
+    """Everything one collection round produced."""
+
     incident_id: str
-    method: str
-    root_cause: str | None = None
-    confidence: float | None = None
-    candidates: dict[str, float] = field(default_factory=dict)
-    hypothesis_space: list[str] = field(default_factory=list)
-    priors: dict[str, float] = field(default_factory=dict)
-    abstained: bool = False
-    abstain_reason: str | None = None
-    margin: float | None = None
-    explanation: str = ""
-    # Evidence that was *gathered* by this investigation. Persisted.
+    service: str
+    detected_at: datetime
+    symptoms: list[EvidenceItem] = field(default_factory=list)
     evidence: list[EvidenceItem] = field(default_factory=list)
-    # Evidence that was *already on the incident* and fed the diagnosis.
-    # Not persisted — re-writing it would duplicate the rows, and the
-    # investigation would then read its own output back as input.
-    input_evidence: list[EvidenceItem] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
+    topology: dict[str, list[str]] = field(default_factory=dict)
+    metric_pairs: list[tuple[str, str]] = field(default_factory=list)
+    affected: list[str] = field(default_factory=list)
+    round: int = 1
 
     @property
     def all_evidence(self) -> list[EvidenceItem]:
-        return self.input_evidence + self.evidence
+        return self.symptoms + self.evidence
 
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "incident_id": self.incident_id,
-            "method": self.method,
-            "root_cause": self.root_cause,
-            "confidence": self.confidence,
-            "candidates": self.candidates,
-            "hypothesis_space": self.hypothesis_space,
-            "priors": self.priors,
-            "abstained": self.abstained,
-            "abstain_reason": self.abstain_reason,
-            "margin": self.margin,
-            "explanation": self.explanation,
-            "evidence": [item.as_row() for item in self.all_evidence],
-            "errors": self.errors,
-        }
-
-
-# ---------------------------------------------------------------------------
-# Evidence collectors
-# ---------------------------------------------------------------------------
 
 def _as_datetime(value) -> datetime:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     return datetime.now(timezone.utc)
 
+
+# ---------------------------------------------------------------------------
+# Collectors
+# ---------------------------------------------------------------------------
 
 def collect_symptom_evidence(conn, incident_id: str) -> list[EvidenceItem]:
     """The symptoms recorded when the incident was raised.
@@ -218,7 +198,8 @@ def collect_topology_evidence(conn, service: str) -> list[EvidenceItem]:
 
 
 def collect_metric_series_evidence(conn, pairs: list[tuple[str, str]],
-                                    around: datetime) -> list[EvidenceItem]:
+                                    around: datetime,
+                                    lookbehind: int = LOOKBEHIND_SECONDS) -> list[EvidenceItem]:
     """The durable metric series around the incident.
 
     This is what distinguishes "the signal moved" from "one sample was
@@ -231,7 +212,7 @@ def collect_metric_series_evidence(conn, pairs: list[tuple[str, str]],
     series is looked up under the service the metric actually belongs to.
     """
     items: list[EvidenceItem] = []
-    window_start = around - timedelta(seconds=LOOKBEHIND_SECONDS)
+    window_start = around - timedelta(seconds=lookbehind)
     seen: set[tuple[str, str]] = set()
 
     for service, metric in pairs:
@@ -243,7 +224,7 @@ def collect_metric_series_evidence(conn, pairs: list[tuple[str, str]],
             conn,
             "SELECT bucket, count, min, max, mean, p50, p95 FROM metric_samples "
             "WHERE service = %s AND metric = %s AND bucket >= %s "
-            "ORDER BY bucket DESC LIMIT 30",
+            "ORDER BY bucket DESC LIMIT 60",
             (service, metric, window_start),
         )
         if not rows:
@@ -273,22 +254,23 @@ def collect_metric_series_evidence(conn, pairs: list[tuple[str, str]],
                     }
                     for r in ordered
                 ],
-                "trend": _trend(values),
-                "window_seconds": LOOKBEHIND_SECONDS,
+                "trend": trend(values),
+                "lookback_seconds": lookbehind,
             },
         ))
     return items
 
 
-def _trend(values: list[float]) -> str:
+def trend(values: list[float]) -> str:
     """A coarse description of the direction of a series."""
     if len(values) < 2:
         return "unknown"
-    first = sum(values[: max(1, len(values) // 3)]) / max(1, len(values) // 3)
-    last = sum(values[-max(1, len(values) // 3):]) / max(1, len(values) // 3)
-    if last == 0:
-        return "flat"
-    change = (last - first) / abs(first) if first else 0.0
+    third = max(1, len(values) // 3)
+    first = sum(values[:third]) / third
+    last = sum(values[-third:]) / third
+    if first == 0:
+        return "flat" if last == 0 else "rising"
+    change = (last - first) / abs(first)
     if change > 0.25:
         return "rising"
     if change < -0.25:
@@ -296,7 +278,8 @@ def _trend(values: list[float]) -> str:
     return "flat"
 
 
-def collect_trace_evidence(conn, services: list[str], around: datetime) -> list[EvidenceItem]:
+def collect_trace_evidence(conn, services: list[str], around: datetime,
+                           wide: bool = False) -> list[EvidenceItem]:
     """The requests that were running through the affected component.
 
     These are the *candidate trigger requests*. A request that took
@@ -308,8 +291,12 @@ def collect_trace_evidence(conn, services: list[str], around: datetime) -> list[
     if not services:
         return []
 
-    window_start = around - timedelta(seconds=LOOKBEHIND_SECONDS)
-    window_end = around + timedelta(seconds=LOOKAHEAD_SECONDS)
+    lookbehind = WIDE_LOOKBEHIND_SECONDS if wide else LOOKBEHIND_SECONDS
+    lookahead = WIDE_LOOKAHEAD_SECONDS if wide else LOOKAHEAD_SECONDS
+    limit = MAX_TRACE_EVIDENCE_WIDE if wide else MAX_TRACE_EVIDENCE
+
+    window_start = around - timedelta(seconds=lookbehind)
+    window_end = around + timedelta(seconds=lookahead)
 
     rows = db.fetch_all(
         conn,
@@ -323,7 +310,7 @@ def collect_trace_evidence(conn, services: list[str], around: datetime) -> list[
          ORDER BY duration_ms DESC NULLS LAST
          LIMIT %s
         """,
-        (services, window_start, window_end, MAX_TRACE_EVIDENCE),
+        (services, window_start, window_end, limit),
     )
 
     items = []
@@ -355,40 +342,42 @@ def collect_trace_evidence(conn, services: list[str], around: datetime) -> list[
 
 
 # ---------------------------------------------------------------------------
-# The investigation
+# One collection round
 # ---------------------------------------------------------------------------
 
-def investigate(incident: dict[str, Any]) -> InvestigationResult:
-    """Investigate one incident.
-
-    `incident` is the incident row. The result carries the evidence that
-    was gathered *and* the conclusion, so the two can be persisted
-    together and the reasoning can be audited later.
-    """
-    from . import diagnosis
-
+def collect(incident: dict[str, Any], *, wider: bool = False, round_number: int = 1) -> Collected:
+    """Gather one round of evidence for an incident."""
     incident_id = incident["id"]
     service = incident["service"]
     detected_at = _as_datetime(incident.get("detected_at"))
 
-    result = InvestigationResult(incident_id=incident_id, method="topology_weighted_evidence")
+    result = Collected(
+        incident_id=incident_id,
+        service=service,
+        detected_at=detected_at,
+        round=round_number,
+    )
 
     with db.connection() as conn:
-        result.input_evidence.extend(collect_symptom_evidence(conn, incident_id))
+        result.symptoms.extend(collect_symptom_evidence(conn, incident_id))
         result.evidence.extend(collect_topology_evidence(conn, service))
 
         # A symptom's metric usually belongs to a different service from the
         # one that reported it: `redis_latency` belongs to redis, not to the
         # payment service that surfaced it.
-        metric_pairs = sorted({
+        result.metric_pairs = sorted({
             (
                 str(item.payload.get("service") or item.payload.get("target") or service),
                 str(item.payload.get("metric")),
             )
-            for item in result.input_evidence
+            for item in result.symptoms
             if item.kind == "metric" and item.payload.get("metric")
         })
-        result.evidence.extend(collect_metric_series_evidence(conn, metric_pairs, detected_at))
+
+        lookbehind = WIDE_LOOKBEHIND_SECONDS if wider else LOOKBEHIND_SECONDS
+        result.evidence.extend(
+            collect_metric_series_evidence(conn, result.metric_pairs, detected_at, lookbehind)
+        )
 
         # The affected component and everything it depends on: the failure
         # may be downstream of the component that reported it.
@@ -397,82 +386,24 @@ def investigate(incident: dict[str, Any]) -> InvestigationResult:
             if item.kind == "dependency":
                 for dependency in item.payload.get("dependencies", []) or []:
                     affected.add(dependency)
-        result.evidence.extend(collect_trace_evidence(conn, sorted(affected), detected_at))
+        result.affected = sorted(affected)
 
-    # --- the reasoning ----------------------------------------------------
-    # The topology comes from the service registry, which is the source of
-    # truth (ADR 0001). A topology read from a file would be a second,
-    # divergent copy of the same graph.
-    topology: dict[str, list[str]] = {}
-    for item in result.evidence:
-        if item.kind == "dependency":
+        result.evidence.extend(
+            collect_trace_evidence(conn, result.affected, detected_at, wide=wider)
+        )
+
+        # The topology comes from the service registry, which is the source
+        # of truth (ADR 0001). A topology read from a file would be a
+        # second, divergent copy of the same graph.
+        for item in result.evidence:
+            if item.kind != "dependency":
+                continue
             node = item.payload.get("node")
-            if node:
-                topology.setdefault(node, [])
-                for dependency in item.payload.get("dependencies", []) or []:
-                    if dependency not in topology[node]:
-                        topology[node].append(dependency)
-
-    symptoms = [
-        {
-            "service": item.payload.get("service") or item.payload.get("target") or service,
-            "metric": item.payload.get("metric", "unknown"),
-            "value": item.observed_value,
-            "baseline": item.baseline_value,
-            "zScore": item.payload.get("zScore", 0.0),
-            "error": item.payload.get("error"),
-        }
-        for item in result.input_evidence
-        if item.kind == "metric" and item.payload.get("metric")
-    ]
-
-    logs = [
-        str(item.payload.get("message", ""))
-        for item in result.evidence
-        if item.kind == "log"
-    ]
-
-    try:
-        verdict = diagnosis.diagnose(
-            service=service,
-            symptoms=symptoms,
-            logs=logs,
-            topology=topology,
-        )
-    except Exception as exc:
-        result.abstained = True
-        result.abstain_reason = f"the diagnosis engine failed: {exc}"
-        result.errors.append(str(exc))
-        return result
-
-    result.method = verdict.get("method", result.method)
-    result.root_cause = verdict.get("rootCause")
-    result.confidence = verdict.get("confidence")
-    result.candidates = verdict.get("candidates", {}) or {}
-    result.hypothesis_space = sorted(result.candidates.keys())
-    result.margin = _margin(result.candidates)
-
-    if result.root_cause:
-        result.explanation = (
-            f"{result.root_cause} ranked first over {len(result.candidates)} candidates "
-            f"with confidence {result.confidence:.3f}"
-            if result.confidence is not None
-            else f"{result.root_cause} ranked first over {len(result.candidates)} candidates"
-        )
-    else:
-        result.abstained = True
-        result.abstain_reason = "the engine returned no root cause"
+            if not node:
+                continue
+            result.topology.setdefault(node, [])
+            for dependency in item.payload.get("dependencies", []) or []:
+                if dependency not in result.topology[node]:
+                    result.topology[node].append(dependency)
 
     return result
-
-
-def _margin(candidates: dict[str, float]) -> float | None:
-    """The gap between the top two hypotheses.
-
-    A small margin means the evidence does not separate the candidates,
-    which is the condition for abstention in Phase 4's workflow.
-    """
-    if len(candidates) < 2:
-        return None
-    ordered = sorted(candidates.values(), reverse=True)
-    return round(ordered[0] - ordered[1], 6)

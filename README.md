@@ -1,6 +1,6 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: Phase 3 complete
+> ## ⚠️ Status: Phase 4 complete
 >
 > The baseline this repository inherited was frozen at commit `2f4e871` and
 > audited before any architectural change. **Several of its claims were
@@ -182,6 +182,28 @@ nexus relay start                     # the outbox -> stream relay
 nexus worker start --name worker-2   # another worker
 ```
 
+### Prove the reliability spine
+
+These are **demonstrations, not assertions**: each scenario injects a
+failure and then measures what the system did about it.
+
+```bash
+nexus chaos list                              # the scenario catalogue
+nexus chaos test --scenario worker-crash-after-read
+nexus chaos test --suite reliability          # all six
+nexus knowledge search "database connection pool exhaustion"
+```
+
+```
+$ nexus chaos test --suite reliability
+  worker-crash-after-read            PASSED
+  worker-crash-after-persist         PASSED
+  duplicate-event-delivery           PASSED
+  stale-worker-overwrite             PASSED
+  redis-outage-during-investigation  PASSED
+  postgres-outage-during-write       PASSED
+```
+
 Every read command accepts `--json`.
 
 ---
@@ -226,7 +248,7 @@ Every read command accepts `--json`.
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest              # 222 tests, ~10 seconds
+python -m pytest              # 251 tests, ~15 seconds
 python -m pytest -v           # verbose
 ```
 
@@ -252,6 +274,9 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_trace_propagation.py` | The end-to-end proof: a request through NGINX leaves one connected trace |
 | `tests/test_core_diagnosis.py` | The move of the engine into `nexus_core` was behaviour-preserving — both implementations are run over the same inputs |
 | `tests/test_event_pipeline.py` | The event path: outbox → relay → stream → worker → diagnosis, including idempotency, leases and the fencing token |
+| `tests/test_workflow.py` | The investigation graph: its three branches, its checkpointing, and that a resumed run does not re-collect the evidence |
+| `tests/test_reliability.py` | The recovery mechanisms: `XAUTOCLAIM` reclaiming a dead consumer's job, the idempotency marker, and the fencing token |
+| `tests/test_chaos_scenarios.py` | The chaos scenarios as tests (opt-in: `NEXUS_CHAOS_TESTS=1`) |
 
 A failing `pytest` run blocks a commit.
 

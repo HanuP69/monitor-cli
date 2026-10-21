@@ -12,7 +12,7 @@
 | 1 | Minimal stack boots | Postgres + Redis + pgvector + NEXUS API + Typer CLI start from a clean clone; Redpanda/Kafka/MongoDB/Qdrant are gone from the product path | 2 | ✅ |
 | 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 | ✅ |
 | 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | ✅ |
-| 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | |
+| 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | OK |
 | 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | |
 | 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | |
 | 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 | |
@@ -195,23 +195,90 @@ candidate trigger requests with their trace ids.
 - Crash recovery, `XAUTOCLAIM` and the dead-letter path are implemented
   but not yet demonstrated under failure. That is Phase 4's job.
 
-## Phase 4 — Recovery demonstrated
+## Phase 4 - Recovery demonstrated (DONE)
 
-- Redis consumer groups with `XACK` after durable persistence.
-- `XAUTOCLAIM` for pending-entry recovery after a worker dies.
-- Bounded retries with exponential backoff; a durable dead-letter table
-  plus a `nexus:jobs:dlq` stream.
-- Leases with fencing tokens (`lease_epoch`) so a stale worker cannot
-  overwrite a newer one ([ADR 0005](adr/0005-idempotent-workers.md)).
-- LangGraph PostgreSQL checkpointer; the workflow resumes from a checkpoint
-  rather than restarting
-  ([ADR 0004](adr/0004-postgres-checkpointer.md)).
-- Branching workflow: ambiguous → gather more evidence; missing runbook →
-  report the knowledge gap; unsafe action → request human intervention.
-- **Reliability scenarios** (also the Phase 7 scenarios):
-  `duplicate-event-delivery`, `worker-crash-after-read`,
-  `redis-outage-during-investigation`, `postgres-outage-during-write`,
-  `stale-worker-overwrite`.
+**Delivered**
+- **Pending-entry recovery with `XAUTOCLAIM`.** A worker reclaims the jobs
+  abandoned by a dead consumer once they have been idle for longer than the
+  timeout. The distinction matters: *redelivery* happens because a consumer
+  asked again; *recovery* happens because the previous owner stopped
+  asking - which is what a killed worker looks like from the group's point
+  of view.
+- **The LangGraph workflow, checkpointed in PostgreSQL**
+  ([ADR 0004](adr/0004-postgres-checkpointer.md)). The thread id is the
+  incident id, so a re-run **resumes** from the checkpoint rather than
+  starting a new pass. The distinction is not cosmetic: passing a fresh
+  input would re-run the `collect` node, and because the evidence channel
+  accumulates, the incident would end up with two rounds of evidence for
+  one investigation - and an action proposed twice.
+- **Three branches, and they are genuinely different outcomes:**
+  * *ambiguous* -> gather more evidence over a wider window and look again;
+  * *knowledge gap* -> the cause has no runbook, so report that the system
+    does not know how to handle it;
+  * *diagnosed* -> propose a typed action from the catalogue.
+- **The typed action catalogue** ([ADR 0008](adr/0008-typed-action-catalogue.md)).
+  Three actions, typed parameters, validated in one place. Consequential
+  actions require human approval, and the incident moves to
+  `AWAITING_APPROVAL`. Nothing executes a string.
+- **Knowledge retrieval** over PostgreSQL full-text, with a *cause* versus
+  *service* distinction: a document that merely mentions a service is not a
+  runbook for a cause.
+- **Six reliability scenarios** that inject a failure and then *measure*
+  what the system did about it. Every one passes. The leases and the
+  fencing token that make them safe are in
+  [ADR 0005](adr/0005-idempotent-workers.md).
+
+```
+$ nexus chaos test --suite reliability
+  worker-crash-after-read            PASSED
+  worker-crash-after-persist         PASSED
+  duplicate-event-delivery           PASSED
+  stale-worker-overwrite             PASSED
+  redis-outage-during-investigation  PASSED
+  postgres-outage-during-write       PASSED
+```
+
+**The headline demonstration**
+
+`worker-crash-after-read` kills a worker in the instant it has read a job,
+before doing any work on it:
+
+```
+[PASS] the crashed worker left the job unacknowledged        observed=1
+[PASS] the job was not investigated by the crashed worker     observed=0
+[PASS] another worker reclaimed the abandoned job              observed=1
+[PASS] the recovered job was investigated exactly once         observed=1
+[PASS] the job was acknowledged after recovery                observed=0
+```
+
+`worker-crash-after-persist` kills it in the other window - after the
+result is durable but before the job is acknowledged - and the redelivery
+must be a **no-op**: one diagnosis, not two.
+
+**Lessons recorded**
+- **A scenario that races a background process proves nothing.** The
+  standing relay published the target's job between the incident being
+  raised and the stream being drained, and the drain ate it. The drain now
+  happens *before* the incident is raised, and the outage scenarios stop
+  the standing relay as well.
+- **Two identifiers, and conflating them makes a check silently report
+  zero.** The outbox id (a UUID) travels in the message *fields*; the
+  stream message id is generated by Redis and is what the pending list
+  contains.
+- **`redis-py`'s `xautoclaim` returns a list, not a tuple.** Checking
+  `isinstance(result, tuple)` sent the whole three-element result into a
+  message-pair unpacking, which failed on the first message.
+- **The connection pool outlives the database.** After PostgreSQL is
+  restarted, the pool's connections point at a server that no longer
+  exists, and `psycopg_pool` spends its reconnect timeout waiting for them
+  instead of opening new ones. `db.reset_pool()` exists for that.
+
+**Still open**
+- The human-approval branch records the proposal and moves the incident to
+  `AWAITING_APPROVAL`, but nothing executes the action. The executor, the
+  approval gate and the independent verification are Phase 6.
+- The workflow does not yet *suspend* on approval - it records the state
+  and returns. A true suspension point comes with the executor.
 
 ## Phase 5 — Math and RAG validated
 

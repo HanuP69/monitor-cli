@@ -111,3 +111,40 @@ threshold is set from measurement, not from a round number.
 **Guardrail:** the executor runs against the **sandbox** environment only.
 There is no code path to a production target, and no configuration flag that
 creates one.
+
+---
+
+## What was built (Phase 4)
+
+`nexus/actions.py` holds the catalogue, the parameter validation and the
+proposal logic. The executor, the approval gate and the independent
+verification are Phase 6.
+
+```python
+ALLOWED_ACTIONS = {
+    "restart_sandbox_service",
+    "rollback_sandbox_deployment",
+    "collect_additional_evidence",
+}
+```
+
+Each entry declares its parameters (with their types), its reversibility,
+whether it requires approval, and the bounded set of side effects it may
+have. `validate()` checks the parameters against the specification before
+anything is proposed, and a proposal that does not validate is discarded
+rather than reported.
+
+**Only `collect_additional_evidence` skips approval.** It is read-only —
+it gathers telemetry and stores it. The other two restart a container or
+roll back a deployment, so they require a human.
+
+When the workflow proposes a consequential action, the incident moves to
+`AWAITING_APPROVAL` and the proposal is recorded in the `actions` table
+with a deterministic `action_id`
+(`sha256(incident_id | action_name | attempt)`), so the same action can
+never be recorded twice and Phase 6's executor can refuse to run it twice.
+
+**The catalogue is a boundary, not a suggestion.** There is no code path
+from a diagnosis to a shell: `evaluate_decision_policy` in the legacy
+engine is the only thing that ever produced a command string, and it is
+gone.

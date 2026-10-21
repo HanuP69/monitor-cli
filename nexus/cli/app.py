@@ -36,12 +36,16 @@ incidents_app = typer.Typer(help="Inspect the incident ledger.")
 monitor_app = typer.Typer(help="Run the monitoring daemon.")
 worker_app = typer.Typer(help="Run the investigation worker and the outbox relay.")
 relay_app = typer.Typer(help="Run the outbox relay.")
+chaos_app = typer.Typer(help="Inject failures and report what the system did.")
+knowledge_app = typer.Typer(help="Search the runbook and postmortem knowledge base.")
 
 app.add_typer(auth_app, name="auth")
 app.add_typer(incidents_app, name="incidents")
 app.add_typer(monitor_app, name="monitor")
 app.add_typer(worker_app, name="worker")
 app.add_typer(relay_app, name="relay")
+app.add_typer(chaos_app, name="chaos")
+app.add_typer(knowledge_app, name="knowledge")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
@@ -73,6 +77,10 @@ def configure_logging() -> None:
     # The interesting failures are already surfaced as exceptions.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+    # The connection pool opening is not something an operator needs to see
+    # every time a command touches the database.
+    logging.getLogger("nexus.db").setLevel(logging.WARNING)
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +519,9 @@ monitor_app.command("status")(ops.monitor_status)
 worker_app.command("start")(ops.worker_start)
 worker_app.command("status")(ops.worker_status)
 relay_app.command("start")(ops.relay_start)
+chaos_app.command("list")(ops.chaos_list)
+chaos_app.command("test")(ops.chaos_test)
+knowledge_app.command("search")(ops.knowledge_search)
 
 
 # ---------------------------------------------------------------------------

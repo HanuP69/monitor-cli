@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import time
 from typing import Any
@@ -182,11 +183,12 @@ class InvestigationWorker:
             log.info("incident %s is leased by another worker; leaving it pending", incident_id)
             return False
 
-        # --- the investigation (read-only, and it may take a while) -------
-        from .investigation import investigate
-
+        # --- the investigation ---------------------------------------------
+        # The workflow is checkpointed in PostgreSQL, so a worker that dies
+        # mid-investigation resumes from the last checkpoint rather than
+        # starting again (ADR 0004).
         try:
-            result = investigate(dict(incident))
+            result = self.run_workflow(dict(incident))
         except Exception as exc:
             log.exception("investigation of %s failed", incident_id)
             self.failed += 1
@@ -203,13 +205,32 @@ class InvestigationWorker:
 
         self.processed += 1
         log.info(
-            "investigated %s: root cause %s (confidence %s)",
-            incident_id, result.root_cause, result.confidence,
+            "investigated %s: outcome=%s root_cause=%s (confidence %s) rounds=%s",
+            incident_id, result.get("outcome"), result.get("root_cause"),
+            result.get("confidence"), result.get("round"),
         )
         return True
 
-    def persist(self, incident_id: str, event_id: str, epoch: int, result) -> bool:
+    def run_workflow(self, incident: dict[str, Any]) -> dict[str, Any]:
+        """Run the checkpointed investigation workflow."""
+        from . import workflow
+
+        return workflow.run(incident, settings=self.settings)
+
+    def persist(self, incident_id: str, event_id: str, epoch: int, result: dict[str, Any]) -> bool:
         """Write the investigation result. Returns False if the lease was lost."""
+        outcome = result.get("outcome")
+        abstained = bool(result.get("abstained")) or outcome in {
+            "knowledge_gap", "failed", "ambiguous"
+        }
+
+        if outcome == "action_proposed" and result.get("needs_approval"):
+            status = "AWAITING_APPROVAL"
+        elif abstained:
+            status = "ESCALATED"
+        else:
+            status = "DIAGNOSED"
+
         with db.transaction() as conn:
             # The idempotency marker and the result are committed together.
             # If the marker is already there, another worker got there first.
@@ -236,12 +257,7 @@ class InvestigationWorker:
                        updated_at = now()
                  WHERE id = %s AND lease_epoch = %s
                 """,
-                (
-                    "DIAGNOSED" if not result.abstained else "ESCALATED",
-                    result.explanation[:500] if result.explanation else None,
-                    incident_id,
-                    epoch,
-                ),
+                (status, self._summary(result), incident_id, epoch),
             )
             if updated == 0:
                 # The lease was lost. Roll the whole transaction back so the
@@ -260,52 +276,135 @@ class InvestigationWorker:
                 (
                     incident_id,
                     "0.2.0",
-                    result.method,
-                    result.root_cause,
-                    result.abstained,
-                    result.abstain_reason,
-                    result.confidence,
-                    result.margin,
-                    json.dumps(result.hypothesis_space),
-                    json.dumps(result.priors),
-                    json.dumps(result.candidates),
-                    result.explanation,
+                    "topology_weighted_evidence",
+                    result.get("root_cause"),
+                    abstained,
+                    result.get("abstain_reason"),
+                    result.get("confidence"),
+                    result.get("margin"),
+                    json.dumps(sorted((result.get("candidates") or {}).keys())),
+                    json.dumps(result.get("priors") or {}),
+                    json.dumps(result.get("candidates") or {}),
+                    self._explanation(result),
                 ),
             )
 
-            for item in result.evidence:
+            for item in result.get("evidence") or []:
+                observed_at = item.get("observed_at")
                 db.execute(
                     conn,
                     """
                     INSERT INTO evidence
                         (incident_id, kind, source, observed_at, observed_value,
                          baseline_value, unit, payload)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, COALESCE(%s::timestamptz, now()), %s, %s, %s, %s)
                     """,
                     (
                         incident_id,
-                        item.kind,
-                        item.source,
-                        item.observed_at,
-                        item.observed_value,
-                        item.baseline_value,
-                        item.unit,
-                        json.dumps(item.payload, default=str),
+                        item.get("kind", "unknown"),
+                        item.get("source", "unknown"),
+                        observed_at,
+                        item.get("observed_value"),
+                        item.get("baseline_value"),
+                        item.get("unit"),
+                        json.dumps(item.get("payload") or {}, default=str),
                     ),
                 )
+
+            proposal = result.get("proposed_action")
+            if proposal:
+                self._record_action(conn, incident_id, proposal)
 
             db.execute(
                 conn,
                 "INSERT INTO incident_timeline (incident_id, event, detail) VALUES (%s, %s, %s)",
-                (
-                    incident_id,
-                    "DIAGNOSIS_COMPLETED",
-                    f"Root cause identified as {result.root_cause} "
-                    f"with {round((result.confidence or 0) * 100)}% confidence",
-                ),
+                (incident_id, f"INVESTIGATION_{outcome.upper()}", self._explanation(result)),
             )
 
         return True
+
+    @staticmethod
+    def _summary(result: dict[str, Any]) -> str:
+        parts = [f"outcome={result.get('outcome')}"]
+        if result.get("root_cause"):
+            parts.append(f"root_cause={result['root_cause']}")
+        if result.get("confidence") is not None:
+            parts.append(f"confidence={result['confidence']:.3f}")
+        if result.get("margin") is not None:
+            parts.append(f"margin={result['margin']:.3f}")
+        if result.get("round"):
+            parts.append(f"rounds={result['round']}")
+        return "; ".join(parts)[:500]
+
+    @staticmethod
+    def _explanation(result: dict[str, Any]) -> str:
+        lines: list[str] = []
+        outcome = result.get("outcome")
+
+        if outcome == "knowledge_gap":
+            gap = result.get("knowledge_gap") or {}
+            lines.append(gap.get("reason", "no runbook was found for this cause"))
+        elif outcome == "ambiguous":
+            lines.append(
+                f"the evidence did not separate the candidates "
+                f"(margin {result.get('margin')}) after {result.get('round')} round(s)"
+            )
+        elif result.get("root_cause"):
+            lines.append(
+                f"{result['root_cause']} ranked first over "
+                f"{len(result.get('candidates') or {})} candidates with confidence "
+                f"{result.get('confidence')}"
+            )
+        else:
+            lines.append(f"the investigation ended with outcome '{outcome}'")
+
+        for note in result.get("notes") or []:
+            lines.append(str(note))
+        return " | ".join(lines)[:1000]
+
+    @staticmethod
+    def _record_action(conn, incident_id: str, proposal: dict[str, Any]) -> None:
+        """Record a proposed action. It is *proposed*, not executed.
+
+        Phase 6 adds the executor and the approval gate. Recording it now
+        means the proposal is auditable, and it is what the workflow's
+        "needs a human" branch produces.
+        """
+        import hashlib
+
+        action_name = proposal.get("action_name")
+        if not action_name:
+            return
+
+        attempt = 1
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) AS n FROM actions WHERE incident_id = %s AND action_name = %s",
+                (incident_id, action_name),
+            )
+            attempt = int(cur.fetchone()["n"]) + 1
+
+        action_id = hashlib.sha256(
+            f"{incident_id}|{action_name}|{attempt}".encode()
+        ).hexdigest()
+
+        db.execute(
+            conn,
+            """
+            INSERT INTO actions
+                (action_id, incident_id, action_name, parameters, status, proposed_by)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (action_id) DO NOTHING
+            """,
+            (
+                action_id,
+                incident_id,
+                action_name,
+                json.dumps(proposal.get("parameters") or {}, default=str),
+                "PENDING_APPROVAL" if proposal.get("requires_approval") else "PROPOSED",
+                "nexus",
+            ),
+        )
 
     def _record_failure(self, incident_id: str, event_id: str, error: str) -> None:
         """Record a failed investigation for the reliability report."""
@@ -371,6 +470,29 @@ class InvestigationWorker:
             return 1
         return 1
 
+    def reclaim_stale(self) -> list[tuple[str, dict]]:
+        """Reclaim messages abandoned by a worker that died.
+
+        A message that was delivered but never acknowledged sits in the
+        group's pending entries list. Once it has been idle for longer
+        than the claim timeout, another consumer may claim it.
+
+        This is the difference between *redelivery* and *recovery*.
+        Redelivery happens because a consumer asked for a message again.
+        Recovery happens because the previous owner stopped asking — which
+        is what a killed worker looks like from the group's point of view.
+        """
+        messages = bus.claim_stale(
+            self.stream, self.group, self.name,
+            min_idle_ms=self.settings.claim_idle_ms,
+            settings=self.settings,
+        )
+        if messages:
+            log.info(
+                "reclaimed %s message(s) abandoned by a dead consumer", len(messages)
+            )
+        return messages
+
     def run(self) -> None:
         """Consume and process until stopped."""
         self.ensure_group()
@@ -379,15 +501,32 @@ class InvestigationWorker:
         ticks = 0
         while self.max_ticks is None or ticks < self.max_ticks:
             ticks += 1
-            messages = bus.read_new(
-                self.stream, self.group, self.name,
-                count=10, block_ms=self.block_ms, settings=self.settings,
-            )
+
+            # Recovery first: a dead worker's message is older than any new
+            # one, and the incident has been waiting longest.
+            messages = self.reclaim_stale()
+
+            if not messages:
+                messages = bus.read_new(
+                    self.stream, self.group, self.name,
+                    count=10, block_ms=self.block_ms, settings=self.settings,
+                )
 
             if not messages:
                 continue
 
             for message_id, fields in messages:
+                if self.settings.chaos_crash_after_read:
+                    # Die the instant the job has been read, before any
+                    # work on it. The job is now delivered-but-unacknowledged
+                    # and unprocessed — which is exactly the state a
+                    # SIGKILL leaves behind.
+                    log.error(
+                        "[chaos] crashing after reading the job but before "
+                        "investigating it, on purpose"
+                    )
+                    os._exit(9)
+
                 try:
                     handled = self.process(message_id, fields)
                 except LeaseLost:
@@ -400,6 +539,12 @@ class InvestigationWorker:
 
                 if handled:
                     # Acknowledge only after the result is durable.
+                    if self.settings.chaos_crash_after_persist:
+                        log.error(
+                            "[chaos] crashing after persisting but before "
+                            "acknowledging, on purpose"
+                        )
+                        os._exit(9)
                     bus.acknowledge(self.stream, self.group, message_id, self.settings)
                 else:
                     deliveries = self.deliveries(message_id)

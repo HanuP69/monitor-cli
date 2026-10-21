@@ -275,7 +275,11 @@ def test_the_incident_ends_up_diagnosed(client, worker):
         f"the worker abstained: {diagnosis['abstain_reason']}"
     )
     assert diagnosis["confidence"] is not None
-    assert _incident_status(incident_id) == "DIAGNOSED"
+
+    # The incident ends up either diagnosed, or awaiting approval because
+    # the workflow proposed a consequential action. Both are terminal
+    # states of the investigation; ESCALATED would mean it abstained.
+    assert _incident_status(incident_id) in {"DIAGNOSED", "AWAITING_APPROVAL"}
 
 
 def test_the_diagnosis_attributes_the_cause_to_the_dependency(client, worker):

@@ -107,6 +107,17 @@ def close_pool() -> None:
             log.info("postgres pool closed")
 
 
+def reset_pool() -> None:
+    """Discard the pool and open a fresh one.
+
+    Needed after the database has been restarted: the pool's connections
+    point at a server that no longer exists, and `psycopg_pool` will spend
+    its reconnect timeout waiting for them instead of opening new ones.
+    """
+    close_pool()
+    get_pool()
+
+
 @contextmanager
 def connection() -> Iterator[psycopg.Connection]:
     """Borrow a connection from the pool."""
