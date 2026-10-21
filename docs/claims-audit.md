@@ -218,7 +218,98 @@ baseline commit:
 
 ---
 
-## 5. Enforcement
+## 5. A class of defect the baseline never had: the silent one
+
+The baseline's failures were mostly **loud** — a missing file, a crashed
+process, a 502 at the edge. Phase 2 introduced a different kind, and it is
+worth recording because it is the kind that gets a system a reputation for
+being reliable while it is not.
+
+### 5.1 The exporter that exported nothing
+
+The first version of the workload fixtures' OpenTelemetry exporter produced
+**zero spans**, while the services were healthy, the ingest endpoint was
+reachable, and the metric exporter — which used the same URL and the same
+process — worked perfectly.
+
+The cause was a single line:
+
+```js
+duration_ms: span.duration ? Number(span.duration.toFixed(3)) : null,
+```
+
+`span.duration` is not a number in OpenTelemetry JS 1.30; it is an
+`HrTime` tuple `[seconds, nanoseconds]`. Calling `.toFixed()` on it threw
+an exception **inside the exporter**, on every single span.
+
+The exception did not crash the service. The OpenTelemetry SDK catches
+errors raised by a `SpanExporter` and routes them to its diagnostic logger
+— and **the SDK's default diagnostic logger discards everything**. So:
+
+- the exporter threw on every span,
+- the SDK swallowed the error,
+- the buffer never filled,
+- nothing was ever exported,
+- and every health check and every log line said the service was fine.
+
+This is precisely the failure mode NEXUS exists to detect, reproduced inside
+NEXUS itself. It is the reason the fixtures now install a real diagnostic
+logger (`diag.setLogger`), why the exporter reports conversion failures
+loudly, and why
+`tests/test_repo_inventory.py::test_the_fixtures_never_swallow_telemetry_errors`
+exists.
+
+**The general lesson, and the rule that follows from it:** *an absence of
+telemetry is indistinguishable from an absence of events, unless something
+is watching for it.* NEXUS must count what it drops and report the count,
+never swallow it. The exporter keeps `dropped` and `failed` counters for
+exactly this reason.
+
+### 5.2 The stale upstream that looked like an application fault
+
+NGINX resolves the hostnames in an `upstream` block **once, at startup**.
+When a service container is recreated it receives a new IP address, and
+NGINX keeps sending traffic to the old one:
+
+```
+[error] connect() failed (111: Connection refused) while connecting to
+upstream, upstream: "http://172.19.0.7:3001/orders"
+```
+
+The symptom is a **502 at the edge**, which is exactly what an operator
+blames the application for. The fix is to resolve at request time:
+
+```nginx
+resolver 127.0.0.11 valid=10s ipv6=off;
+set $upstream http://order-service:3001;
+proxy_pass $upstream$request_uri;
+```
+
+The cost is upstream keepalive, which is a fair trade for not caching an
+address that can go stale. This is recorded here because it is a **real
+example of the symptom-versus-cause distinction the project is built on**:
+the 502 was the symptom; the stale DNS entry was the cause; and the
+application was healthy the whole time.
+
+### 5.3 The partial unique index that could not be inferred
+
+`log_events` was keyed by a surrogate id, so a retried ingest batch
+appended duplicates. Migration 0002 gave it a producer-assigned
+`event_id` with a **partial** unique index (`WHERE event_id IS NOT NULL`).
+
+PostgreSQL cannot infer a partial index from `ON CONFLICT (event_id)`
+without the statement repeating the index predicate, so the ingest path
+failed with *"there is no unique or exclusion constraint matching the
+ON CONFLICT specification"*. A plain unique index on a nullable column has
+the same effect — NULLs are distinct in a unique index — and it can be
+inferred. Migration 0003 fixes it.
+
+The lesson is that **idempotency has to be enforced by the schema, and the
+schema has to agree with the query**.
+
+---
+
+## 6. Enforcement
 
 1. Any number in the README or CLI output must carry a provenance label, or
    be deleted.

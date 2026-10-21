@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | 0 | Baseline frozen | Audit written, claims labelled, characterisation tests exist and pass, `git` history has a baseline commit | 1 | ✅ |
 | 1 | Minimal stack boots | Postgres + Redis + pgvector + NEXUS API + Typer CLI start from a clean clone; Redpanda/Kafka/MongoDB/Qdrant are gone from the product path | 2 | ✅ |
-| 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 | |
+| 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 | ✅ |
 | 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | |
 | 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | |
 | 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | |
@@ -77,19 +77,56 @@ failures inside it (Phase 4).
 **Out of scope** — no new capability. If the port starts adding features,
 the port is wrong.
 
-## Phase 2 — Telemetry spine
+## Phase 2 — Telemetry spine ✅
 
-- W3C `traceparent` propagation across `order → inventory`, `order → payment`,
-  `payment → redis`, and the NGINX hop (ADR 0007).
-- OTel JS SDK in the fixture services, with a custom exporter to the NEXUS
-  ingest endpoint.
-- Structured log lines: `ts, level, service, trace_id, span_id, parent_span_id,
-  request_id, event_code, duration_ms`. No secrets, no raw bodies.
-- `spans`, `log_events`, `metric_samples` schema; bucketed metric samples at
-  10 s with p50/p95/max.
-- Robust baselines moved from RAM into `metric_samples`: median + MAD,
-  EWMA, and a change-point detector. The three divergent z-score
-  implementations are collapsed into one, in `nexus_core`.
+**Delivered**
+- **Trace context propagates across every hop**, verified end to end by
+  `tests/test_trace_propagation.py`: client → NGINX → order-service →
+  inventory-service, and order-service → payment-service → Redis. The root
+  server span's parent is the span id the *caller* put in the
+  `traceparent` header, which is the assertion that proves the edge did not
+  start a fresh trace.
+- **The real OpenTelemetry SDK, our own exporter.** `@opentelemetry/api`
+  plus `sdk-trace-node`, with a custom `SpanExporter` that writes into
+  PostgreSQL. No collector, no Jaeger, no Tempo
+  ([ADR 0007](adr/0007-tracing-substrate.md)).
+- **NGINX is the edge**, with JSON access logs carrying the request id, the
+  traceparent and the upstream status separately — so the log can tell a
+  502 *at* the edge from a 502 *because of* the edge.
+- **A durable metric series.** The workload fixtures push bucketed samples
+  to `metric_samples`; the monitoring daemon reads it to seed its baseline.
+  Exactly one writer per table.
+- **One canonical implementation of the statistics**, in `nexus_core`:
+  robust median + MAD baselines, EWMA with Shewhart-EWMA control limits,
+  CUSUM change-point detection, and the canonical z-score. The three
+  divergent copies from the baseline are gone (two of them die with
+  `agent-engine` in Phase 5).
+- **A z-score alone is no longer an anomaly.** The detector requires a
+  material absolute deviation as well, which fixes the baseline's habit of
+  turning a 30 % deviation on a flat signal into a 6-sigma anomaly.
+- **Baselines survive a restart**, because they are seeded from
+  `metric_samples` rather than held in process memory.
+- **`nexus traces <trace-id>`** renders the request path as a tree.
+
+**Lessons recorded**
+- The OpenTelemetry SDK's default diagnostic logger **discards everything**.
+  An exporter that threw on every span looked perfectly healthy while
+  exporting nothing — the exact failure mode this project exists to
+  detect. The fixtures now install a real diagnostic logger and the
+  exporter reports conversion failures loudly. See
+  `docs/claims-audit.md` §6.
+- `span.duration` has been three different shapes across OpenTelemetry JS
+  versions (an HrTime tuple, a method returning nanoseconds, and a plain
+  nanosecond count). Guessing wrong throws inside the exporter, and the SDK
+  swallows it. The conversion is now defensive and the shape is asserted.
+
+**Still open**
+- The workload fixtures emit structured logs but only on error paths; a
+  normal request produces no log event. Phase 4's investigation worker
+  needs request-level log evidence for every request it examines.
+- The database hop is instrumented at the Redis client, not at the
+  PostgreSQL client, because the fixtures do not talk to PostgreSQL yet.
+  That changes when the services gain a real database dependency.
 
 ## Phase 3 — End-to-end event path
 

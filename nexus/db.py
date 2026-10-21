@@ -9,6 +9,7 @@ transaction, and there is no code path that writes one without the other.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 from contextlib import contextmanager
@@ -23,7 +24,42 @@ from .config import Settings, get_settings
 
 log = logging.getLogger(__name__)
 
-SCHEMA_PATH = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _schema_dir() -> Path:
+    """Locate the directory holding `schema.sql` and `migrations/`.
+
+    The schema lives at the repository root in `db/`, but the package is
+    also installed into site-packages, where that path does not exist. The
+    search order is therefore:
+
+      1. ``NEXUS_SCHEMA_DIR`` — explicit override.
+      2. ``<repo root>/db`` — the development layout.
+      3. ``<package>/data`` — package data, when it is shipped that way.
+      4. ``<cwd>/db`` — the container layout, where WORKDIR is the repo root.
+    """
+    candidates: list[Path] = []
+
+    override = os.environ.get("NEXUS_SCHEMA_DIR")
+    if override:
+        candidates.append(Path(override))
+
+    candidates.append(REPO_ROOT / "db")
+    candidates.append(Path(__file__).resolve().parent / "data")
+    candidates.append(Path.cwd() / "db")
+
+    for candidate in candidates:
+        if (candidate / "schema.sql").exists():
+            return candidate
+
+    raise FileNotFoundError(
+        "could not locate schema.sql; looked in "
+        + ", ".join(str(c) for c in candidates)
+        + ". Set NEXUS_SCHEMA_DIR to the directory that holds it."
+    )
+
+
 SCHEMA_VERSION = "0001_initial"
 
 _VECTOR_BLOCK = re.compile(
@@ -147,32 +183,69 @@ def vector_available(conn: psycopg.Connection) -> bool:
 
 def render_schema(conn: psycopg.Connection) -> tuple[str, bool]:
     """Return the schema SQL to apply, and whether pgvector is in play."""
-    raw = SCHEMA_PATH.read_text(encoding="utf-8")
+    raw = (_schema_dir() / "schema.sql").read_text(encoding="utf-8")
     if vector_available(conn):
         return raw, True
     return _VECTOR_BLOCK.sub("-- pgvector unavailable: vector objects skipped.", raw), False
 
 
+# A fixed advisory-lock key. Two migrators running at once would otherwise
+# race on `CREATE TABLE IF NOT EXISTS` and one would fail with a duplicate
+# pg_type error. The lock makes concurrent migration safe, which matters
+# because both the CLI (`nexus up`) and the API container migrate on start.
+MIGRATION_LOCK_KEY = 0x4E455855  # "NEXU"
+
+
 def migrate(settings: Settings | None = None) -> dict:
-    """Apply the schema. Idempotent."""
+    """Apply the schema and any pending migrations. Idempotent.
+
+    The base schema is re-applied every time (it is written with
+    `IF NOT EXISTS` throughout), and the ordered migrations in
+    `db/migrations/` are applied once each, tracked in
+    `schema_migrations`.
+    """
     cfg = settings or get_settings()
+    applied: list[str] = []
+
     with get_pool(cfg).connection() as conn:
-        with conn.transaction():
-            has_vector = vector_available(conn)
-            sql, _ = render_schema(conn)
-            conn.execute(sql)
+        # Serialise against any other migrator.
+        conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_KEY,))
+        try:
+            with conn.transaction():
+                has_vector = vector_available(conn)
+                sql, _ = render_schema(conn)
+                conn.execute(sql)
 
-            execute(
-                conn,
-                """
-                INSERT INTO schema_migrations (version) VALUES (%s)
-                ON CONFLICT (version) DO NOTHING
-                """,
-                (SCHEMA_VERSION,),
-            )
+                execute(
+                    conn,
+                    """
+                    INSERT INTO schema_migrations (version) VALUES (%s)
+                    ON CONFLICT (version) DO NOTHING
+                    """,
+                    (SCHEMA_VERSION,),
+                )
+                applied.append(SCHEMA_VERSION)
 
-    log.info("schema applied (pgvector=%s)", has_vector)
-    return {"version": SCHEMA_VERSION, "pgvector": has_vector}
+                already = {row["version"] for row in
+                           fetch_all(conn, "SELECT version FROM schema_migrations")}
+                migrations_dir = _schema_dir() / "migrations"
+                for path in sorted(migrations_dir.glob("*.sql")):
+                    version = path.stem
+                    if version in already:
+                        continue
+                    conn.execute(path.read_text(encoding="utf-8"))
+                    execute(
+                        conn,
+                        "INSERT INTO schema_migrations (version) VALUES (%s) "
+                        "ON CONFLICT (version) DO NOTHING",
+                        (version,),
+                    )
+                    applied.append(version)
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_KEY,))
+
+    log.info("schema applied (pgvector=%s, migrations=%s)", has_vector, applied)
+    return {"version": SCHEMA_VERSION, "pgvector": has_vector, "migrations": applied}
 
 
 def applied_migrations(conn: psycopg.Connection) -> list[str]:

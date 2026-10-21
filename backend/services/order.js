@@ -1,12 +1,20 @@
 import express from 'express';
 import cors from 'cors';
-import { publishMetric, publishSystemEvent } from './telemetry.js';
+import { serverMiddleware, tracedFetch } from './otel.js';
+import { publishMetric, publishSystemEvent, publishError } from './telemetry.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Peer addresses. The defaults suit running on the host; the compose file
+// overrides them with the service names, because `localhost` inside a
+// container is the container itself.
+const INVENTORY_URL = process.env.INVENTORY_URL || 'http://localhost:3003/inventory';
+const PAYMENT_URL = process.env.PAYMENT_URL || 'http://localhost:3002/payments';
+
 app.use(cors());
 app.use(express.json());
+app.use(serverMiddleware('order-service'));
 
 let stats = {
   requests: 0,
@@ -46,7 +54,10 @@ app.post('/orders', async (req, res) => {
   const { amount = 150, items = ['sku_a', 'sku_b'] } = req.body;
 
   try {
-    const invRes = await fetch('http://localhost:3003/inventory', {
+    // tracedFetch creates a CLIENT span and injects the W3C traceparent
+    // header, so the downstream service joins this trace. This hop is what
+    // makes the request attributable to a trace.
+    const invRes = await tracedFetch('POST /inventory', INVENTORY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items })
@@ -54,10 +65,12 @@ app.post('/orders', async (req, res) => {
 
     if (!invRes.ok) {
       stats.errors += 1;
+      publishSystemEvent('order-service', 'DOWNSTREAM_INVENTORY_FAILED',
+        `Inventory call failed with HTTP ${invRes.status}`);
       return res.status(502).json({ error: 'Inventory reservation failed' });
     }
 
-    const payRes = await fetch('http://localhost:3002/payments', {
+    const payRes = await tracedFetch('POST /payments', PAYMENT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId, amount })
@@ -65,7 +78,8 @@ app.post('/orders', async (req, res) => {
 
     if (!payRes.ok) {
       stats.errors += 1;
-      publishSystemEvent('order-service', 'DOWNSTREAM_PAYMENT_FAILED', `Payment call failed with HTTP ${payRes.status}`);
+      publishSystemEvent('order-service', 'DOWNSTREAM_PAYMENT_FAILED',
+        `Payment call failed with HTTP ${payRes.status}`);
       return res.status(502).json({ error: 'Payment processing failed' });
     }
 
@@ -82,7 +96,7 @@ app.post('/orders', async (req, res) => {
     stats.errors += 1;
     const duration = Date.now() - start;
     stats.latencies.push(duration);
-    publishSystemEvent('order-service', 'CASCADING_TIMEOUT', `Call failed: ${err.message}`);
+    publishError('CASCADING_TIMEOUT', `Call failed: ${err.message}`);
     res.status(504).json({ error: 'Gateway Timeout on downstream call' });
   }
 });

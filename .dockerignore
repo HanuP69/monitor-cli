@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+node_modules
+**/node_modules
+**/__pycache__
+**/*.pyc
+.pytest_cache
+**/.pytest_cache
+*.egg-info
+**/*.egg-info
+venv
+.venv
+datasets
+docs
+*.log

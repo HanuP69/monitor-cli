@@ -107,7 +107,7 @@ def up(
     wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait for health checks."),
 ) -> None:
     """Start the local infrastructure and apply the schema."""
-    render.banner("NEXUS // STARTING LOCAL STACK", "postgres + pgvector, redis")
+    render.banner("NEXUS // STARTING LOCAL STACK", "postgres + pgvector, redis, api, edge, fixtures")
 
     result = _compose("up", "-d")
     if result.returncode != 0:
@@ -148,7 +148,7 @@ def up(
     except Exception as exc:  # pragma: no cover - defensive
         render.note(f"[warn] could not seed the service registry: {exc}")
 
-    render.ok("stack is up. Start the API with: nexus api")
+    render.ok("stack is up. The API, the edge and the workload fixtures are running.")
 
 
 @app.command("down")
@@ -159,6 +159,27 @@ def down(volumes: bool = typer.Option(False, "--volumes", help="Also destroy dat
         args.append("--volumes")
     _compose(*args)
     render.ok("stack is down")
+
+
+@app.command("migrate")
+def migrate_command() -> None:
+    """Apply the database schema and any pending migrations.
+
+    Safe to run concurrently: the migration takes a PostgreSQL advisory
+    lock, so the CLI and the API container can both migrate on start.
+    """
+    from .. import db
+
+    try:
+        result = db.migrate()
+    except Exception as exc:  # pragma: no cover - depends on the environment
+        render.fail(f"schema migration failed: {exc}")
+        return
+
+    render.ok(
+        f"schema applied: {result['version']} (pgvector={result['pgvector']}, "
+        f"migrations={result.get('migrations', [])})"
+    )
 
 
 @app.command("api")
@@ -452,6 +473,7 @@ from . import ops  # noqa: E402
 app.command("stress")(ops.stress)
 app.command("evaluate")(ops.evaluate)
 app.command("replay")(ops.replay)
+app.command("traces")(ops.traces)
 monitor_app.command("start")(ops.monitor_start)
 monitor_app.command("status")(ops.monitor_status)
 

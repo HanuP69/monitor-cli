@@ -15,13 +15,21 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from decimal import Decimal
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import ENCODERS_BY_TYPE
 from fastapi.responses import JSONResponse
 
-from . import admin, auth, incidents, services
+from . import admin, auth, incidents, services, telemetry
 
 log = logging.getLogger(__name__)
+
+# PostgreSQL NUMERIC arrives as `Decimal`, and the default encoder renders
+# it as a *string* ("25.4"). That is wrong for an API: a latency in
+# milliseconds is a number, and a client that has to parse it as a string
+# to do arithmetic is a client that will get it wrong.
+ENCODERS_BY_TYPE[Decimal] = float
 
 
 def create_app(*, migrate_on_startup: bool = False) -> FastAPI:
@@ -50,6 +58,7 @@ def create_app(*, migrate_on_startup: bool = False) -> FastAPI:
     app.include_router(services.router)
     app.include_router(incidents.router)
     app.include_router(admin.router)
+    app.include_router(telemetry.router)
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception):  # pragma: no cover

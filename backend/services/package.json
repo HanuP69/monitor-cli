@@ -4,6 +4,12 @@
   "description": "Workload fixtures for NEXUS fault injection and trace propagation",
   "type": "module",
   "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/core": "^1.30.1",
+    "@opentelemetry/resources": "^1.30.1",
+    "@opentelemetry/sdk-trace-base": "^1.30.1",
+    "@opentelemetry/sdk-trace-node": "^1.30.1",
+    "@opentelemetry/semantic-conventions": "^1.43.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "ioredis": "^5.4.1"

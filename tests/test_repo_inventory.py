@@ -34,7 +34,20 @@ PY_REQUIREMENTS = {
 
 # Node dependencies declared by the workload fixtures. The gateway and the
 # CLI were Node projects and were removed in Phase 1 (ADR 0010).
-SERVICES_PACKAGE = {"cors", "express", "ioredis"}
+#
+# The OpenTelemetry packages are the real SDK, used for context propagation
+# and span creation (ADR 0007). The exporter is ours: there is no collector.
+SERVICES_PACKAGE = {
+    "@opentelemetry/api",
+    "@opentelemetry/core",
+    "@opentelemetry/resources",
+    "@opentelemetry/sdk-trace-base",
+    "@opentelemetry/sdk-trace-node",
+    "@opentelemetry/semantic-conventions",
+    "cors",
+    "express",
+    "ioredis",
+}
 
 
 # --------------------------------------------------------------------------
@@ -128,6 +141,38 @@ def test_kafka_is_gone_from_the_workload_fixtures(repo_root: Path):
     telemetry = (services_dir / "telemetry.js").read_text(encoding="utf-8")
     assert "event_code" in telemetry
     assert "publishMetric" in telemetry
+
+
+def test_the_fixtures_use_the_real_opentelemetry_sdk(repo_root: Path):
+    """ADR 0007: the real SDK for context propagation, our own exporter.
+
+    Hand-rolled `traceparent` construction would put the format's
+    correctness in our hands, and the failure mode of getting it wrong is
+    silent: a broken header produces a *wrong* attribution rather than an
+    error.
+    """
+    otel = (repo_root / "backend" / "services" / "otel.js").read_text(encoding="utf-8")
+    assert "from '@opentelemetry/api'" in otel
+    assert "W3CTraceContextPropagator" in otel
+    assert "propagation.inject" in otel
+    assert "propagation.extract" in otel
+    assert "NodeTracerProvider" in otel
+
+    # There is no collector: the exporter writes to our own ingest endpoint.
+    assert "api/ingest/spans" in otel
+    assert "otlp" not in otel.lower(), "the design is to avoid a collector"
+
+
+def test_the_fixtures_never_swallow_telemetry_errors(repo_root: Path):
+    """The SDK's default diagnostic logger discards everything.
+
+    That is how an exporter that throws on every span can look healthy
+    while exporting nothing — the exact failure mode this project exists
+    to detect. The fixtures must not inherit it.
+    """
+    otel = (repo_root / "backend" / "services" / "otel.js").read_text(encoding="utf-8")
+    assert "diag.setLogger" in otel
+    assert "[otel:error]" in otel
 
 
 # --------------------------------------------------------------------------

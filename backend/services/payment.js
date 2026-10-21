@@ -1,21 +1,20 @@
 import express from 'express';
 import cors from 'cors';
 import Redis from 'ioredis';
-import { publishMetric } from './telemetry.js';
+import { serverMiddleware, withSpan } from './otel.js';
+import { publishMetric, publishError } from './telemetry.js';
 
 const app = express();
 const PORT = process.env.PORT || 3002;
-const redis = new Redis(process.env.REDIS_URI || 'redis://localhost:6379', {
+
+const redis = new Redis(process.env.REDIS_URI || 'redis://localhost:6380', {
   maxRetriesPerRequest: 1,
   retryStrategy: () => 1000
 });
 
-redis.on('error', () => {
-  stats.errors += 1;
-});
-
 app.use(cors());
 app.use(express.json());
+app.use(serverMiddleware('payment-service'));
 
 let stats = {
   requests: 0,
@@ -23,6 +22,11 @@ let stats = {
   latencies: [],
   redisLatencies: []
 };
+
+redis.on('error', (err) => {
+  stats.errors += 1;
+  publishError('REDIS_ERROR', `Redis client error: ${err.message}`);
+});
 
 app.get('/health', (req, res) => {
   res.json({ status: 'HEALTHY', service: 'payment-service' });
@@ -57,17 +61,29 @@ app.post('/payments', async (req, res) => {
   const start = Date.now();
   stats.requests += 1;
 
-  const redisStart = Date.now();
-  let redisDuration = 0;
   const cacheKey = `payment_idempotency:${req.body.paymentId || Date.now()}`;
+
   try {
-    await redis.set(cacheKey, 'PROCESSED', 'EX', 60);
-    redisDuration = Date.now() - redisStart;
+    // The Redis hop is instrumented too. Without this span the database
+    // operation is invisible, and a request cannot be attributed to the
+    // store it touched.
+    const redisDuration = await withSpan(
+      'SET payment_idempotency',
+      { 'db.system': 'redis', 'db.operation': 'SET' },
+      async (span) => {
+        const redisStart = Date.now();
+        await redis.set(cacheKey, 'PROCESSED', 'EX', 60);
+        const duration = Date.now() - redisStart;
+        span.setAttribute('db.duration_ms', duration);
+        return duration;
+      },
+    );
+
     stats.redisLatencies.push(redisDuration);
   } catch (err) {
     stats.errors += 1;
-    redisDuration = Date.now() - redisStart;
-    stats.redisLatencies.push(redisDuration);
+    stats.redisLatencies.push(Date.now() - start);
+    publishError('REDIS_UNREACHABLE', `Redis unreachable: ${err.message}`);
     return res.status(503).json({ error: 'Payment processing failed: Redis unreachable', details: err.message });
   }
 
@@ -79,18 +95,17 @@ app.post('/payments', async (req, res) => {
     paymentId: req.body.paymentId || 'pay_' + Date.now(),
     amount: req.body.amount || 100,
     status: 'SETTLED',
-    latencyMs: totalDuration,
-    redisLatencyMs: redisDuration
+    latencyMs: totalDuration
   });
 });
 
 setInterval(async () => {
-  const recentLatencies = stats.latencies.slice(-20);
-  const recentRedis = stats.redisLatencies.slice(-20);
-  const avgLatency = recentLatencies.length > 0
-    ? Math.round(recentLatencies.reduce((a, b) => a + b, 0) / recentLatencies.length)
+  const recent = stats.latencies.slice(-20);
+  const avgLatency = recent.length > 0
+    ? Math.round(recent.reduce((a, b) => a + b, 0) / recent.length)
     : 10;
-  const redisLat = recentRedis.length > 0
+  const recentRedis = stats.redisLatencies.slice(-20);
+  const avgRedis = recentRedis.length > 0
     ? Math.round(recentRedis.reduce((a, b) => a + b, 0) / recentRedis.length)
     : 2;
   const errRate = stats.requests > 0 ? Number((stats.errors / stats.requests).toFixed(3)) : 0;
@@ -98,7 +113,7 @@ setInterval(async () => {
 
   await publishMetric('payment-service', {
     latency_ms: avgLatency,
-    redis_latency_ms: redisLat,
+    redis_latency_ms: avgRedis,
     error_rate: errRate,
     memory_mb: memUsage,
     request_rate: stats.requests

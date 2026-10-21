@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { serverMiddleware } from './otel.js';
 import { publishMetric } from './telemetry.js';
 
 const app = express();
@@ -7,6 +8,7 @@ const PORT = process.env.PORT || 3003;
 
 app.use(cors());
 app.use(express.json());
+app.use(serverMiddleware('inventory-service'));
 
 let stats = {
   requests: 0,

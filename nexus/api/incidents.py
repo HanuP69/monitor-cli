@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from .. import db
 from ..config import get_settings
 from .deps import require_auth
+from .serialize import jsonify, num
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +91,6 @@ def _num(value) -> float | None:
     if value is None:
         return None
     return float(value)
-
 
 def _incident_payload(conn, row) -> dict[str, Any]:
     """Assemble the full dossier for one incident."""

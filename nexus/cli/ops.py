@@ -17,7 +17,7 @@ import typer
 from .. import evaluate as evaluate_mod
 from ..config import get_settings
 from . import render
-from .client import NexusClient, NexusError
+from .client import NexusClient, NexusError, get_api_url
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -27,14 +27,20 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 # ---------------------------------------------------------------------------
 
 def stress(
-    url: str = typer.Option("http://localhost:3001/orders", "--url", "-u", help="Target endpoint."),
+    url: str = typer.Option("http://localhost:8080/orders", "--url", "-u", help="Target endpoint."),
     requests: int = typer.Option(300, "--requests", "-r", help="Total requests to dispatch."),
     concurrency: int = typer.Option(50, "--concurrency", "-c", help="Concurrent workers."),
     method: str = typer.Option("POST", "--method", "-m", help="HTTP method."),
     data: Optional[str] = typer.Option(None, "--data", "-d", help="Request body as JSON."),
     timeout_s: float = typer.Option(4.0, "--timeout", help="Per-request timeout in seconds."),
+    trace: bool = typer.Option(True, "--trace/--no-trace", help="Originate a W3C trace per request."),
 ) -> None:
-    """Generate concurrent HTTP load and report the latency distribution."""
+    """Generate concurrent HTTP load and report the latency distribution.
+
+    Each request carries its own W3C `traceparent`, so every request is a
+    separate trace that the whole chain joins. That is what makes it
+    possible to ask "which request caused this?" after the fact.
+    """
     body = data.encode() if data else json.dumps({"amount": 120, "items": ["sku_load_1"]}).encode()
     parsed = httpx.URL(url)
 
@@ -43,12 +49,14 @@ def stress(
     render.note(f"METHOD:             {method.upper()}")
     render.note(f"TOTAL REQUESTS:     {requests}")
     render.note(f"CONCURRENCY:        {concurrency}")
+    render.note(f"TRACE ORIGINATION:  {'on (one trace per request)' if trace else 'off'}")
 
     latencies: list[float] = []
     errors: dict[str, int] = {}
     successes = 0
     failures = 0
     dispatched = 0
+    trace_ids: list[str] = []
     lock = __import__("threading").Lock()
 
     def worker() -> None:
@@ -59,15 +67,25 @@ def stress(
                     if dispatched >= requests:
                         return
                     dispatched += 1
+
+                headers = {"Content-Type": "application/json"}
+                traceparent = None
+                if trace:
+                    from ..trace import new_traceparent
+
+                    traceparent = new_traceparent()
+                    headers["traceparent"] = traceparent
+
                 started = time.perf_counter()
                 try:
                     response = client.request(
-                        method.upper(), str(parsed), content=body,
-                        headers={"Content-Type": "application/json"},
+                        method.upper(), str(parsed), content=body, headers=headers,
                     )
                     elapsed = (time.perf_counter() - started) * 1000
                     with lock:
                         latencies.append(elapsed)
+                        if traceparent:
+                            trace_ids.append(traceparent.split("-")[1])
                         if 200 <= response.status_code < 400:
                             successes += 1
                         else:
@@ -106,6 +124,10 @@ def stress(
         render.note("ERROR BREAKDOWN:")
         for key, count in sorted(errors.items(), key=lambda kv: -kv[1]):
             render.note(f"   - {key}: {count}")
+    if trace_ids:
+        render.note(f"TRACES ORIGINATED:  {len(trace_ids)}")
+        render.note(f"  first:             {trace_ids[0]}")
+        render.note(f"  inspect with:      nexus traces {trace_ids[0]}")
 
 
 # ---------------------------------------------------------------------------
@@ -281,3 +303,79 @@ def monitor_status(as_json: bool = typer.Option(False, "--json", help="Machine-r
     render.note(f"DAEMON:  {'RUNNING' if running else 'NOT RUNNING'} {detail}")
     render.note(f"API:     {with_nexus or 'UNREACHABLE'}")
     render.note("Run 'nexus monitor start' in a separate terminal to observe live incidents.")
+
+
+# ---------------------------------------------------------------------------
+# traces
+# ---------------------------------------------------------------------------
+
+def traces(
+    trace_id: str = typer.Argument(..., help="Trace id (32 hex characters)."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Show the request path for one trace.
+
+    This is the request-level attribution view: which services handled the
+    request, in what order, how long each hop took, and what was logged.
+    """
+    from ..trace import parse_traceparent
+
+    parsed = parse_traceparent(f"00-{trace_id}-0000000000000001-01")
+    if not parsed:
+        render.fail(f"'{trace_id}' is not a valid trace id")
+        return
+
+    import httpx
+
+    base = get_api_url()
+    try:
+        response = httpx.get(f"{base}/api/ingest/traces/{trace_id}", timeout=15)
+        payload = response.json()
+    except httpx.HTTPError as exc:
+        render.fail(f"cannot reach the NEXUS API at {base} ({exc})")
+        return
+
+    spans = payload.get("spans") or []
+    events = payload.get("events") or []
+
+    if as_json:
+        render.emit(payload, True)
+        return
+
+    render.banner(f"NEXUS // REQUEST TRACE {trace_id}")
+    render.note(f"SPANS:       {len(spans)}")
+    render.note(f"LOG EVENTS:  {len(events)}")
+
+    if not spans:
+        render.note("[NO SPANS RECORDED FOR THIS TRACE]")
+        render.note("The request may not have reached an instrumented service,")
+        render.note("or the exporter may have dropped the spans.")
+        return
+
+    render.section("SPAN TREE (in start order)")
+    by_id = {s["span_id"]: s for s in spans}
+    for span in spans:
+        parent = span.get("parent_span_id")
+        depth = 0
+        cursor = parent
+        seen = set()
+        while cursor and cursor in by_id and cursor not in seen:
+            seen.add(cursor)
+            depth += 1
+            cursor = by_id[cursor].get("parent_span_id")
+        indent = "   " + "  " * depth
+        duration = span.get("duration_ms")
+        duration_text = f"{duration:.1f}ms" if duration is not None else "-"
+        status = span.get("status_code") or "?"
+        render.note(
+            f"{indent}{span['service']:<20} {span['name']:<34} "
+            f"{duration_text:>10}  [{status}]"
+        )
+
+    if events:
+        render.section("LOG EVENTS")
+        for event in events[:40]:
+            render.note(
+                f"   {event.get('ts')}  {str(event.get('level')):<5} "
+                f"{event.get('service'):<20} {event.get('event_code') or '-'}"
+            )
