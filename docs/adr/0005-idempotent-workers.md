@@ -1,0 +1,107 @@
+# ADR 0005 — Idempotent workers, leases with fencing tokens
+
+**Status:** Accepted · 2026-10-22
+**Milestone:** Phase 3 — Reliable pipeline
+
+## Context
+
+Redis Streams gives **at-least-once** delivery. This is not a limitation to
+work around; it is the property that makes crash recovery possible. A worker
+that reads a message and dies before acknowledging it will have that message
+redelivered.
+
+Redelivery is not the only source of duplicates. The outbox relay can
+re-publish a message if it crashes between `XADD` and the `UPDATE`
+([ADR 0003](0003-transactional-outbox.md)). A monitoring daemon can report the
+same anomaly twice. Two workers can race on the same incident.
+
+And "duplicate incident" is not merely a tidiness problem. If remediation is
+idempotent by accident rather than by design, a duplicated job means a
+duplicated `docker restart`, a duplicated rollback, or a duplicated payment.
+
+## Decision
+
+**Every event carries a stable id. Every state transition is a conditional
+update. Work that must be leased uses an expiry and a fencing token.**
+
+### 1. Identity
+
+- **Event id** — a UUID v7 generated at the point of observation, before
+  anything is published. It is the same value as the `outbox.id` and is
+  carried in the Redis message's `id` field.
+- **Incident fingerprint** — a deterministic hash of
+  `(service, fault_class, rounded_time_bucket)`. Used to deduplicate
+  *observations* of the same condition, so ten probes of one broken service
+  produce one incident, not ten.
+
+### 2. Deduplication
+
+| Table | Constraint | Effect |
+| --- | --- | --- |
+| `outbox` | `PRIMARY KEY (id)` | A relay cannot publish the same row twice |
+| `processed_events` | `PRIMARY KEY (event_id)` | A worker claims an event once, ever |
+| `incidents` | `UNIQUE (fingerprint) WHERE status NOT IN ('RESOLVED','CLOSED')` | One open incident per condition |
+
+A worker inserts into `processed_events` **in the same transaction** as its
+state change. If the insert conflicts, the worker aborts and acknowledges the
+message — the work was already done.
+
+### 3. Leases with fencing
+
+Long-running work (the investigation itself) is leased:
+
+```sql
+UPDATE incidents
+   SET lease_owner = :worker,
+       lease_expires_at = now() + interval '30 seconds',
+       lease_epoch = lease_epoch + 1     -- fencing token
+ WHERE id = :incident
+   AND (lease_expires_at IS NULL OR lease_expires_at < now());
+```
+
+`lease_epoch` increments on every acquisition and is a **fencing token**. A
+worker must present its epoch on every write:
+
+```sql
+UPDATE incidents SET status = 'DIAGNOSED', ...
+ WHERE id = :incident AND lease_epoch = :my_epoch;
+```
+
+If a worker stalls past its lease, is killed, and another worker acquires the
+lease (epoch 2), the original worker's write with epoch 1 affects **zero
+rows**. A stale worker can never overwrite a newer worker's result.
+
+### 4. Remediation is separately idempotent
+
+Independently of delivery, every operator action has an `action_id` derived
+from `(incident_id, action_type, attempt_number)`. The executor writes the
+`action_id` to a table with a unique constraint **before** performing the
+effect. A duplicate execution attempt is rejected by the database, not by
+application logic.
+
+## Consequences
+
+**Positive**
+- The interview demo becomes truthful: kill the worker holding the message,
+  and the next claimer resumes the *same* incident rather than creating a
+  second one.
+- Duplicate delivery becomes a test case rather than a production surprise.
+- Stale-worker corruption is structurally impossible, not merely unlikely.
+
+**Negative**
+- Every state transition needs a conditional `WHERE` clause. More verbose,
+  and mistakes here are silent (zero rows affected is not an error).
+  Mitigation: the worker treats "zero rows affected" as "someone else won" and
+  exits quietly, and a test asserts this.
+- Lease renewal needs a heartbeat, and a heartbeat needs a clock. Mitigation:
+  leases are short (30 s) and renewed by a background task, and the demo
+  kills workers on purpose, so the lease-expiry path is exercised constantly
+  rather than rarely.
+
+**Rejected alternatives**
+- *Trust the worker to be idempotent.* The demo explicitly kills workers.
+- *Use Redis locks.* Locks without fencing tokens allow a paused-then-resumed
+  process to write over a newer owner — the classic stale-writer bug.
+- *Exactly-once via the broker.* Redis Streams has no exactly-once mode, and
+  even where it exists the guarantee ends at the broker boundary, not across
+  the database write.
