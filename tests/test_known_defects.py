@@ -11,6 +11,10 @@ baseline. They exist so that:
 
 Each test names the file and line of the defect and the ADR that supersedes
 it. Do not delete these tests — invert them.
+
+**Already inverted in Phase 1** (the defect is fixed, the test now guards the
+fix): the Kafka dependency, the compose stack, the disconnected incident
+ledger, and the dataset-name lie.
 """
 
 from __future__ import annotations
@@ -40,8 +44,7 @@ def test_defect_metric_agent_fabricates_a_zscore_of_8_5():
     500 ms threshold (agents.py:31). The z-score is genuinely 0.0 — there
     is no history yet — but the operator is shown Z=8.5.
 
-    Fixed by: ADR 0006 (evidence provenance — observed value must be the
-    value observed, and the baseline must be a real baseline).
+    Fixed by: ADR 0006 (evidence provenance).
     """
     agent = MetricAgent()
     evidence = agent.analyze({"latency_ms": 600.0})
@@ -56,9 +59,7 @@ def test_defect_cold_start_presents_the_current_value_as_the_baseline():
 
     `calculate_zscore` returns `mean_val = current` when there is no
     history (math_engine.py:6-7), so on a cold start the *current value* is
-    published to the operator as the historical baseline. The CLI renders it
-    as `BASELINE: 600ms` (cli/src/commands/incidents.js:63), which asserts
-    a history that does not exist.
+    published to the operator as the historical baseline.
 
     Fixed by: ADR 0006 (evidence provenance).
     """
@@ -80,6 +81,10 @@ def test_defect_error_rate_is_classified_as_traffic_not_errors():
     Consequence: error metrics get a lower weight (2.5 vs 3.5) and never
     receive the downstream-propagation treatment that ERRORS and SATURATION
     get. The single most diagnostic signal in an SRE system is misfiled.
+
+    This is not cosmetic: it is why the baseline pipeline produces **zero**
+    metric evidence for traffic-class incidents (see
+    `tests/test_baseline_claim_reproduction.py`).
 
     Fixed by: ADR 0006 (named, tested likelihood models).
     """
@@ -178,43 +183,43 @@ def test_defect_action_is_auto_executed_on_an_uncalibrated_threshold():
 def test_defect_three_divergent_zscore_implementations_exist(repo_root: Path):
     """The same statistic is computed three different ways.
 
-      cli/src/commands/monitor.js:74      floor = max(std, 1.0)
+      cli/src/commands/monitor.js:74      floor = max(std, 1.0)   [DELETED in Phase 1]
       agent-engine/math_engine.py:4        floor = max(std, 0.05 * mean)
       agent-engine/run_real_noisy_evaluation.py:76
                                             floor = max(std, 0.08 * mean, 0.5)
 
     A monitoring system with three definitions of "anomalous" cannot produce
-    a reproducible incident.
+    a reproducible incident. The Node implementation is gone; the two Python
+    ones still disagree.
 
     Fixed by: Phase 2 — one implementation, inside `nexus_core`.
     """
-    monitor_js = (repo_root / "cli" / "src" / "commands" / "monitor.js").read_text(encoding="utf-8")
     noisy_py = (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").read_text(
         encoding="utf-8"
     )
 
-    assert "Math.max(Math.sqrt(variance), 1.0)" in monitor_js
     assert "max(b_std_raw, 0.08 * abs(b_mean), 0.5)" in noisy_py
     assert "0.08 * abs(b_mean)" != "0.05 * abs(mean_val)"  # the two Python floors differ
 
 
-def test_defect_javascript_and_python_zscores_disagree_on_flat_history(repo_root: Path):
+def test_defect_the_two_python_zscores_disagree_on_flat_history():
     """Demonstrate the divergence numerically rather than by inspection."""
     history = [10.0, 10.0, 10.0, 10.0]
     current = 13.0
 
-    # Python (agent-engine/math_engine.py:4)
+    # agent-engine/math_engine.py:4 — floor 0.05 * mean
     py_z, _mean, _floor, _anomaly = calculate_zscore(history, current)
 
-    # JavaScript (cli/src/commands/monitor.js:74) — floor of 1.0
+    # agent-engine/run_real_noisy_evaluation.py:76 — floor max(std, 0.08*mean, 0.5)
     mean = sum(history) / len(history)
     variance = sum((h - mean) ** 2 for h in history) / len(history)
-    std = max(variance ** 0.5, 1.0)
-    js_z = (current - mean) / std
+    std = variance ** 0.5
+    other_floor = max(std, 0.08 * abs(mean), 0.5)
+    other_z = (current - mean) / other_floor
 
     assert py_z == pytest.approx(6.0)
-    assert js_z == pytest.approx(3.0)
-    assert py_z != pytest.approx(js_z)
+    assert other_z == pytest.approx(3.75)
+    assert py_z != pytest.approx(other_z)
 
 
 # --------------------------------------------------------------------------
@@ -237,39 +242,7 @@ def test_defect_metric_baseline_lives_in_process_memory():
 
 
 # --------------------------------------------------------------------------
-# Defect: Kafka is a declared but unused dependency
-# --------------------------------------------------------------------------
-
-def test_defect_kafka_has_no_consumer_anywhere(repo_root: Path):
-    """The architecture diagram asserts a telemetry pipeline that does not exist.
-
-    Services publish to Kafka (backend/services/telemetry.js); nothing reads
-    it. `aiokafka` is in requirements.txt and imported nowhere.
-
-    Fixed by: ADR 0002 (Redis Streams replaces Redpanda).
-    """
-    py_sources = list((repo_root / "agent-engine").glob("*.py"))
-    consumers = []
-    for path in py_sources:
-        text = path.read_text(encoding="utf-8")
-        if re.search(r"KafkaConsumer|AIOKafkaConsumer|aiokafka", text):
-            consumers.append(path.name)
-
-    assert consumers == [], f"unexpected Kafka consumer in {consumers}"
-
-    requirements = (repo_root / "agent-engine" / "requirements.txt").read_text(encoding="utf-8")
-    assert "aiokafka" in requirements, "aiokafka is still declared but unused"
-
-
-def test_defect_compose_still_starts_redpanda(repo_root: Path):
-    compose = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "redpanda" in compose
-    assert "qdrant" in compose
-    assert "mongodb" in compose
-
-
-# --------------------------------------------------------------------------
-# Defect: the engine cannot start without the vector database
+# Defect: the agent engine cannot start without the vector database
 # --------------------------------------------------------------------------
 
 def test_defect_agent_engine_requires_qdrant_to_import(repo_root: Path):
@@ -280,7 +253,6 @@ def test_defect_agent_engine_requires_qdrant_to_import(repo_root: Path):
     We assert the *absence* of qdrant_client in this environment, which is
     the observable proof that the engine is not vector-db-independent.
     """
-    pytest.importorskip
     try:
         import qdrant_client  # noqa: F401
     except ImportError:
@@ -302,50 +274,8 @@ def test_defect_agent_engine_requires_qdrant_to_import(repo_root: Path):
 
 
 # --------------------------------------------------------------------------
-# Defect: the incident ledger is never written to by the engine
+# Defect: the real-noisy evaluation path is broken
 # --------------------------------------------------------------------------
-
-def test_defect_no_incident_write_path_from_the_engine(repo_root: Path):
-    """The gateway exposes POST /api/incidents/:id/diagnosis
-    (backend/gateway/routes/incidents.js:137) but nothing calls it. The CLI
-    has no incident-creation call at all, so live monitoring and the ledger
-    are disconnected.
-    """
-    cli_api = (repo_root / "cli" / "src" / "api.js").read_text(encoding="utf-8")
-    assert "getIncidents" in cli_api
-    assert "createIncident" not in cli_api
-    assert "postIncident" not in cli_api
-
-    monitor = (repo_root / "cli" / "src" / "commands" / "monitor.js").read_text(encoding="utf-8")
-    assert "/triage" in monitor
-    assert "/api/incidents" not in monitor, "the monitor never persists an incident"
-
-
-# --------------------------------------------------------------------------
-# Defect: the README documents commands and files that do not exist
-# --------------------------------------------------------------------------
-
-def test_defect_readme_documents_an_inject_command_that_does_not_exist(repo_root: Path):
-    """README.md:115 documents `nexus inject REDIS_OVERLOAD`, but the CLI
-    registers only: auth, status, incidents, triage, stress, evaluate,
-    replay, monitor.
-    """
-    readme = (repo_root / "README.md").read_text(encoding="utf-8")
-    assert "inject" in readme
-
-    nexus_js = (repo_root / "cli" / "bin" / "nexus.js").read_text(encoding="utf-8")
-    assert ".command('inject" not in nexus_js
-    assert "handleInject" not in nexus_js
-
-
-def test_defect_readme_references_a_simulator_that_was_never_committed(repo_root: Path):
-    """README.md:86 tells the operator to run `node simulator.js`, which does
-    not exist in backend/services/.
-    """
-    readme = (repo_root / "README.md").read_text(encoding="utf-8")
-    assert "simulator.js" in readme
-    assert not (repo_root / "backend" / "services" / "simulator.js").exists()
-
 
 def test_defect_real_noisy_evaluation_path_is_broken(repo_root: Path):
     """run_real_noisy_evaluation.py:165 reads `cases.parquet`, but
@@ -364,28 +294,54 @@ def test_defect_real_noisy_evaluation_path_is_broken(repo_root: Path):
 
 
 # --------------------------------------------------------------------------
-# Defect: the benchmark reports a dataset name that it did not load
+# Inverted in Phase 1 — these now guard the fixes
 # --------------------------------------------------------------------------
 
-def test_defect_benchmark_prints_the_dataset_name_from_the_flag_not_the_file(repo_root: Path):
-    """benchmark.js:34-40 prints 'GAIA Benchmark Suite' or 'RCAEval Benchmark
-    Suite' based on which flag was passed, regardless of what the loaded
-    file actually contains. The files with those names are synthetic
-    lookalikes, not the published benchmarks.
-    """
-    benchmark = (repo_root / "cli" / "src" / "commands" / "benchmark.js").read_text(
-        encoding="utf-8"
-    )
-    assert "GAIA Benchmark Suite" in benchmark
-    assert "RCAEval Benchmark Suite" in benchmark
-    assert "Nexus Production Outages" in benchmark
+def test_kafka_has_been_removed_entirely(repo_root: Path):
+    """ADR 0002. The baseline declared `aiokafka` and used `kafkajs` to
+    publish to a broker with no consumer. Both are gone."""
+    for path in (repo_root / "agent-engine").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"^\s*import\s+aiokafka", text, re.M), path.name
+        assert not re.search(r"^\s*from\s+aiokafka", text, re.M), path.name
 
-    for dataset in ("benchmark_gaia.json", "benchmark_rcaeval.json", "benchmark_real_traces.json"):
-        records = json.loads(
-            (repo_root / "datasets" / dataset).read_text(encoding="utf-8")
-        )
-        assert records, dataset
-        # The lookalikes carry the same five synthetic classes as each other.
-        assert {r["truth"] for r in records}.issubset(
-            {"redis", "mongodb", "payment-service", "traffic", "memory_leak"}
-        )
+    requirements = (repo_root / "agent-engine" / "requirements.txt").read_text(encoding="utf-8")
+    assert "aiokafka" not in requirements
+
+
+def test_the_incident_ledger_is_now_written_by_the_engine(repo_root: Path):
+    """The baseline's engine diagnosed and nothing persisted the result.
+
+    The engine now commits the incident and its pending event in one
+    transaction (ADR 0003), through `nexus/api/incidents.py`.
+    """
+    incidents = (repo_root / "nexus" / "api" / "incidents.py").read_text(encoding="utf-8")
+    assert "INSERT INTO incidents" in incidents
+    assert "INSERT INTO outbox" in incidents
+    assert "db.transaction()" in incidents
+
+    # The outbox write must be inside the same transaction as the incident.
+    assert "INSERT INTO outbox" in incidents.split("db.transaction()", 1)[1]
+
+
+def test_the_dataset_name_is_now_read_from_the_manifest(repo_root: Path):
+    """The baseline printed "GAIA Benchmark Suite" based on the *flag*, not
+    the file it loaded. The new harness reads the provenance from
+    `datasets/MANIFEST.json`."""
+    evaluate = (repo_root / "nexus" / "evaluate.py").read_text(encoding="utf-8")
+    assert "MANIFEST.json" in evaluate
+    assert "provenance" in evaluate
+    assert "detect_label_leakage" in evaluate
+
+    manifest = json.loads(
+        (repo_root / "datasets" / "MANIFEST.json").read_text(encoding="utf-8")
+    )
+    assert manifest["benchmark_gaia.json"]["provenance"] == "SYNTHETIC"
+    assert "NOT the GAIA benchmark" in manifest["benchmark_gaia.json"]["origin"]
+
+
+def test_the_readme_no_longer_claims_perfect_accuracy(repo_root: Path):
+    """The withdrawn numbers must not creep back in."""
+    readme = (repo_root / "README.md").read_text(encoding="utf-8")
+    assert "OVERALL ACCURACY:          100.0%" not in readme
+    assert "This section has been withdrawn" in readme

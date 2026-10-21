@@ -212,14 +212,17 @@ def test_every_record_shares_a_small_fixed_metric_vocabulary(benchmark_datasets:
     assert len(vocabulary) <= 12, f"metric vocabulary is {sorted(vocabulary)}"
 
 
-def test_benchmark_js_confusion_matrix_covers_only_five_classes(repo_root: Path):
-    """benchmark.js:78-84 defines the confusion matrix over exactly these
-    five classes. A prediction outside the set is not counted as a false
-    positive, so the reported precision cannot fall below 100 % by
-    construction.
+def test_the_confusion_matrix_is_no_longer_hardcoded(repo_root: Path):
+    """The baseline computed precision and recall against a hardcoded set of
+    five classes, so precision could not fall below 100 % by construction.
+
+    The new harness computes over the labels actually present, and counts a
+    prediction outside that set as a false positive.
     """
-    benchmark = (repo_root / "cli" / "src" / "commands" / "benchmark.js").read_text(
-        encoding="utf-8"
-    )
+    evaluate = (repo_root / "nexus" / "evaluate.py").read_text(encoding="utf-8")
+    assert "per_class" in evaluate
+    assert "fp" in evaluate and "fn" in evaluate
+
+    # The hardcoded five-class matrix is gone.
     for label in SYNTHETIC_CLASSES:
-        assert label in benchmark
+        assert f'"{label}": {{"tp"' not in evaluate

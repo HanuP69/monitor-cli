@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexus"
+version = "0.2.0"
+description = "NEXUS — evidence-driven incident investigation for distributed systems"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+dependencies = [
+    "typer>=0.12",
+    "fastapi>=0.110",
+    "uvicorn>=0.28",
+    "pydantic>=2.6",
+    "httpx>=0.27",
+    "psycopg[binary]>=3.1",
+    "psycopg-pool>=3.2",
+    "redis>=5.0",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+agent = [
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+]
+embedding = [
+    "sentence-transformers>=2.5",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+nexus = "nexus.cli.app:main"
+
+[tool.setuptools]
+packages = ["nexus", "nexus.api", "nexus.cli", "nexus_core"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q --strict-markers"
+filterwarnings = ["ignore::DeprecationWarning"]

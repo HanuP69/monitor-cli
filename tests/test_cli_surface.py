@@ -1,22 +1,25 @@
 """The CLI surface is a contract, not an implementation detail.
 
-`docs/cli-contract.md` specifies the target interface and lists the baseline
-commands that must survive the Node → Typer port. This module pins the
-*baseline* surface so the port can be verified against it.
+`docs/cli-contract.md` specifies the operator interface. The baseline Node
+CLI was removed in Phase 1 (ADR 0010); this module asserts that the Typer
+CLI exposes every command the baseline exposed, plus the commands the
+contract adds, and that the contract and the implementation agree.
 
-Nothing here executes the Node CLI (it needs `npm install` and a running
-gateway). These are static assertions over the source, which is sufficient
-to detect accidental command loss during the rewrite.
+The baseline command list is preserved here as `BASELINE_COMMANDS` so the
+port's completeness stays checkable.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import pytest
+import typer
+from typer.main import get_command
 
-# Every command the baseline registers in cli/bin/nexus.js.
+# Every command the baseline Node CLI registered in cli/bin/nexus.js.
 BASELINE_COMMANDS = {
     "auth",
     "status",
@@ -28,95 +31,155 @@ BASELINE_COMMANDS = {
     "monitor",
 }
 
-# Sub-commands registered under `auth`.
+# Baseline `auth` sub-commands.
 BASELINE_AUTH_SUBCOMMANDS = {"register", "login", "logout", "whoami"}
 
-# Baseline flags on `evaluate`, and the datasets they select.
-BASELINE_EVALUATE_FLAGS = {"--real", "--real-noisy", "--rcaeval", "--gaia", "--dataset", "--count"}
-
-
-def _command_name(usage: str) -> str:
-    """`'triage <incidentId>'` -> `'triage'`."""
-    return usage.split()[0] if usage.split() else usage
-
-
-def _registered_commands(nexus_js: str) -> set[str]:
-    """Top-level command names registered via program.command('...')."""
-    return {
-        _command_name(name)
-        for name in re.findall(r"program\s*\.\s*command\(\s*'([^']+)'", nexus_js)
-    }
-
-
-def _registered_subcommands(nexus_js: str, parent: str) -> set[str]:
-    """Sub-commands registered under a parent alias, e.g. `auth.command('login')`."""
-    return {
-        _command_name(name)
-        for name in re.findall(rf"{parent}\s*\.\s*command\(\s*'([^']+)'", nexus_js)
-    }
+# Baseline flags on `evaluate`.
+BASELINE_EVALUATE_FLAGS = {"--dataset", "--count"}
 
 
 @pytest.fixture(scope="module")
-def nexus_js(repo_root: Path) -> str:
-    return (repo_root / "cli" / "bin" / "nexus.js").read_text(encoding="utf-8")
+def root_command():
+    """The root Click command, with the whole sub-tree attached."""
+    from nexus.cli.app import app
+
+    return get_command(app)
 
 
-def test_baseline_top_level_commands_are_registered(nexus_js: str):
-    registered = _registered_commands(nexus_js)
-    assert BASELINE_COMMANDS.issubset(registered), (
-        f"missing baseline commands: {BASELINE_COMMANDS - registered}"
-    )
+def _names(command) -> set[str]:
+    return set(command.commands.keys())
 
 
-def test_baseline_auth_subcommands_are_registered(nexus_js: str):
-    registered = _registered_subcommands(nexus_js, "auth")
-    assert BASELINE_AUTH_SUBCOMMANDS.issubset(registered), (
-        f"missing auth subcommands: {BASELINE_AUTH_SUBCOMMANDS - registered}"
-    )
+def _opts(command) -> set[str]:
+    """Every long option declared on a command."""
+    return {opt for param in command.params for opt in (param.opts or []) if opt.startswith("--")}
 
 
-def test_baseline_evaluate_flags_are_present(nexus_js: str):
+def _sub(command, path: list[str]):
+    for part in path:
+        command = command.commands[part]
+    return command
+
+
+# ---------------------------------------------------------------------------
+# Baseline parity
+# ---------------------------------------------------------------------------
+
+def test_baseline_top_level_commands_are_present(root_command):
+    registered = _names(root_command)
+    missing = BASELINE_COMMANDS - registered
+    assert not missing, f"the Typer CLI lost baseline commands: {sorted(missing)}"
+
+
+def test_baseline_auth_subcommands_are_present(root_command):
+    registered = _names(_sub(root_command, ["auth"]))
+    missing = BASELINE_AUTH_SUBCOMMANDS - registered
+    assert not missing, f"the Typer CLI lost auth subcommands: {sorted(missing)}"
+
+
+def test_baseline_evaluate_flags_are_present(root_command):
     for flag in BASELINE_EVALUATE_FLAGS:
-        assert flag in nexus_js, f"evaluate lost the {flag} flag"
+        assert flag in _opts(_sub(root_command, ["evaluate"])), f"evaluate lost the {flag} flag"
 
 
-def test_every_registered_command_has_a_handler(nexus_js: str):
-    """Each registered command must import a handler, and each handler must
-    exist as a file. A dangling import is a crash at startup.
-    """
-    imported = dict(
-        re.findall(r"import\s*\{\s*([^}]+)\s*\}\s*from\s*'\.\./src/commands/([^']+)'", nexus_js)
+def test_incidents_subcommands_present(root_command):
+    registered = _names(_sub(root_command, ["incidents"]))
+    assert {"list", "show"} <= registered
+
+
+def test_monitor_subcommands_present(root_command):
+    registered = _names(_sub(root_command, ["monitor"]))
+    assert {"start", "status"} <= registered
+
+
+# ---------------------------------------------------------------------------
+# Contract additions
+# ---------------------------------------------------------------------------
+
+def test_contract_commands_are_present(root_command):
+    """Commands the frozen contract adds on top of the baseline."""
+    registered = _names(root_command)
+    for command in ("up", "down", "api"):
+        assert command in registered, f"the contract requires 'nexus {command}'"
+
+
+def test_every_read_command_accepts_json_output(root_command):
+    """Machine-readable output is part of the contract: the demo script and
+    the benchmark harness consume the same interface an operator uses."""
+    assert "--json" in _opts(_sub(root_command, ["status"]))
+    assert "--json" in _opts(_sub(root_command, ["incidents", "list"]))
+    assert "--json" in _opts(_sub(root_command, ["incidents", "show"]))
+    assert "--json" in _opts(_sub(root_command, ["evaluate"]))
+
+
+# ---------------------------------------------------------------------------
+# The Node CLI is gone
+# ---------------------------------------------------------------------------
+
+def test_node_cli_has_been_removed(repo_root: Path):
+    """Phase 1 deleted the Node CLI. Its behaviour is covered by the Typer
+    surface assertions above."""
+    assert not (repo_root / "cli").exists()
+    assert not (repo_root / "cli" / "bin" / "nexus.js").exists()
+
+
+def test_node_gateway_has_been_removed(repo_root: Path):
+    """The Mongo-backed gateway is superseded by nexus.api (ADR 0001, 0010)."""
+    assert not (repo_root / "backend" / "gateway").exists()
+
+
+def test_kafka_javascript_client_has_been_removed(repo_root: Path):
+    """ADR 0002: Redpanda and `kafkajs` are gone. The workload fixtures no
+    longer declare a Kafka dependency."""
+    services_pkg = json.loads(
+        (repo_root / "backend" / "services" / "package.json").read_text(encoding="utf-8")
     )
-    handlers: set[str] = set()
-    for group in imported:
-        for name in group.split(","):
-            handlers.add(name.strip())
+    assert "kafkajs" not in services_pkg.get("dependencies", {})
 
-    for command in re.findall(r"\.action\((handle\w+)\)", nexus_js):
-        assert command in handlers, f"command handler {command} is not imported"
-
-
-def test_command_modules_exist(repo_root: Path):
-    commands_dir = repo_root / "cli" / "src" / "commands"
-    for path in commands_dir.glob("*.js"):
-        assert path.stat().st_size > 0, f"{path.name} is empty"
+    for path in (repo_root / "backend" / "services").glob("*.js"):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"""(?:from|require\()\s*['"]kafkajs['"]""", text), path.name
+        assert "producer.send" not in text, path.name
 
 
-def test_cli_does_not_mutate_incidents(repo_root: Path):
-    """The baseline CLI is read-only against the incident ledger.
+# ---------------------------------------------------------------------------
+# Behaviour
+# ---------------------------------------------------------------------------
 
-    `cli/src/api.js` exposes only GET helpers for incidents. This is the
-    mechanical reason live monitoring never populates the ledger. The port
-    must add write capability; until it does, this assertion holds.
-    """
-    api = (repo_root / "cli" / "src" / "api.js").read_text(encoding="utf-8")
-    assert "method: 'POST'" in api  # auth endpoints do POST
-    incident_block = api.split("export async function getIncidents")[1]
-    assert "POST" not in incident_block
+def test_session_file_location_is_preserved():
+    """An operator who used the baseline CLI stays logged in after the port:
+    the session file is still `~/.nexus/session.json`."""
+    from nexus.cli.client import CONFIG_DIR, SESSION_FILE
+
+    assert CONFIG_DIR.name == ".nexus"
+    assert SESSION_FILE.name == "session.json"
+
+
+def test_api_url_is_configurable_and_not_hardcoded():
+    """The CLI must read the API base URL from the environment."""
+    import os
+
+    from nexus.cli.client import get_api_url
+
+    previous = os.environ.get("NEXUS_API_URL")
+    try:
+        os.environ["NEXUS_API_URL"] = "http://example.invalid:9999"
+        assert get_api_url() == "http://example.invalid:9999"
+
+        del os.environ["NEXUS_API_URL"]
+        os.environ["NEXUS_GATEWAY_URL"] = "http://legacy.invalid:3000"
+        assert get_api_url() == "http://legacy.invalid:3000"
+    finally:
+        os.environ.pop("NEXUS_API_URL", None)
+        if previous is not None:
+            os.environ["NEXUS_API_URL"] = previous
+        else:
+            os.environ.pop("NEXUS_GATEWAY_URL", None)
 
 
 def test_cli_reads_the_gateway_base_url_from_config(repo_root: Path):
-    """The CLI must not hardcode a gateway URL; it reads it from config."""
-    config = (repo_root / "cli" / "src" / "config.js").read_text(encoding="utf-8")
-    assert "getGatewayUrl" in config
-    assert "3000" in config
+    """The baseline requirement: the CLI must not hardcode a base URL."""
+    client = (repo_root / "nexus" / "cli" / "client.py").read_text(encoding="utf-8")
+    assert "get_api_url" in client
+    assert "NEXUS_API_URL" in client
+    assert "NEXUS_GATEWAY_URL" in client

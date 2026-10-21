@@ -1,0 +1,75 @@
+{
+  "benchmark_gaia.json": {
+    "provenance": "SYNTHETIC",
+    "origin": "Hand-authored in this repository. This is NOT the GAIA benchmark and contains no GAIA data.",
+    "schema": "{id, service, truth, symptoms[{metric,value,baseline,zScore}], logs[]}",
+    "labels": "5 synthetic classes: redis, mongodb, payment-service, traffic, memory_leak",
+    "licence": "Same as the repository",
+    "label_leakage": "PRESENT",
+    "leakage_detail": "36 distinct metric-name sets across 250 records, none mapping to more than one label. A memorising 1-NN scores 50/50 on a held-out split.",
+    "usable_for": ["testing the evaluation harness end to end", "regression testing of the CLI"],
+    "not_usable_for": ["claiming real-world accuracy", "any published headline number"],
+    "recorded_in": "docs/claims-audit.md §1.1"
+  },
+  "benchmark_rcaeval.json": {
+    "provenance": "SYNTHETIC",
+    "origin": "Hand-authored in this repository. This is NOT the RCAEval benchmark. The genuine RCAEval data is fetched separately (see download_dataset.py) and is labelled EXTERNAL.",
+    "schema": "{id, service, truth, symptoms[{metric,value,baseline,zScore}], logs[]}",
+    "labels": "5 synthetic classes, identical taxonomy to benchmark_gaia.json",
+    "licence": "Same as the repository",
+    "label_leakage": "PRESENT",
+    "leakage_detail": "See benchmark_gaia.json.",
+    "usable_for": ["testing the evaluation harness end to end"],
+    "not_usable_for": ["claiming real-world accuracy", "any published headline number"],
+    "recorded_in": "docs/claims-audit.md §1.1"
+  },
+  "benchmark_real_traces.json": {
+    "provenance": "SYNTHETIC",
+    "origin": "Hand-authored in this repository. Despite the 'PROD-' identifiers, this contains no production data. See benchmark_real_traces.json for the naming.",
+    "schema": "{id, service, truth, symptoms[{metric,value,baseline,zScore}], logs[]}",
+    "labels": "5 synthetic classes with a slightly different class balance",
+    "licence": "Same as the repository",
+    "label_leakage": "PRESENT",
+    "leakage_detail": "17 distinct metric-name sets, none ambiguous.",
+    "usable_for": ["testing the evaluation harness end to end"],
+    "not_usable_for": ["claiming production accuracy"],
+    "recorded_in": "docs/claims-audit.md §D5"
+  },
+  "production-cluster-incident.json": {
+    "provenance": "SYNTHETIC",
+    "origin": "Hand-authored incident summary. Carries a `source` string such as 'OpenTelemetry OTLP Collector v0.96.0' but contains no spans, no metric series and no trace ids.",
+    "schema": "{incident_id, cluster, service, timestamp, source, symptoms[], logs[], topology{}}",
+    "labels": "Single incident; the label is implied by the symptoms.",
+    "licence": "Same as the repository",
+    "label_leakage": "NOT APPLICABLE",
+    "usable_for": ["demonstrating the incident dossier format", "replay fixtures"],
+    "not_usable_for": ["accuracy measurement"],
+    "recorded_in": "docs/claims-audit.md §D5"
+  },
+  "production-rds-slow-query.json": {
+    "provenance": "SYNTHETIC",
+    "origin": "Hand-authored incident summary. Same caveat as production-cluster-incident.json.",
+    "schema": "{incident_id, cluster, service, timestamp, source, symptoms[], logs[], topology{}}",
+    "labels": "Single incident; the label is implied by the symptoms.",
+    "licence": "Same as the repository",
+    "label_leakage": "NOT APPLICABLE",
+    "usable_for": ["demonstrating the incident dossier format", "replay fixtures"],
+    "not_usable_for": ["accuracy measurement"],
+    "recorded_in": "docs/claims-audit.md §D5"
+  },
+  "rcaeval_external": {
+    "provenance": "EXTERNAL",
+    "origin": "RCAEval, fetched at runtime from https://huggingface.co/datasets/phamquiluan/RCAEval by agent-engine/download_dataset.py",
+    "schema": "Per-case metrics.parquet and logs.parquet plus a cases.parquet index",
+    "labels": "root_cause_service and fault type per case",
+    "licence": "NOT YET RECORDED — must be captured before any result computed from this source is published",
+    "label_leakage": "UNKNOWN",
+    "usable_for": ["external validation of the diagnosis engine"],
+    "not_usable_for": ["anything, until the licence is recorded and the cases.parquet dependency is fixed"],
+    "known_issues": [
+      "run_real_noisy_evaluation.py reads cases.parquet, which download_dataset.py never downloads",
+      "the licence and citation must be added to the benchmark report before use"
+    ],
+    "recorded_in": "docs/claims-audit.md §1.3"
+  }
+}

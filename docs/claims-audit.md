@@ -24,30 +24,78 @@ thing an interviewer will read, and both are indefensible.
 
 ### 1.1 `README.md:131` — "OVERALL ACCURACY: 100.0%"
 
-**Verdict: `UNVERIFIED` → in fact `SYNTHETIC` label leakage. Must not be published.**
+**Verdict: `UNVERIFIED` → **UNREPRODUCIBLE**. The number cannot have been produced by the code in this repository. Must not be published.**
 
-Evidence:
+This is stronger than "the metric is leaky". It was tested directly.
 
-1. `cli/src/commands/benchmark.js:78-84` defines the confusion matrix over a
-   hardcoded set of exactly five classes: `redis`, `mongodb`, `payment-service`,
-   `traffic`, `memory_leak`. Any other prediction is not counted as a false
-   positive unless it lands inside that set.
-2. The label is recoverable from the input by substring matching. In all three
-   benchmark datasets the metric name encodes the answer:
+#### The reproduction
 
-   | Metric name in input | `truth` label |
-   | --- | --- |
-   | `redis_latency` | `redis` |
-   | `db_latency` | `mongodb` |
-   | `payment_latency` | `payment-service` |
-   | `error_rate` + `payment-service` | `payment-service` |
+`scripts/audit/reproduce_baseline_claim.py` replays the baseline's own
+evaluation path exactly:
 
-3. `agent-engine/math_engine.py:26-36` (`classify_metric_primitive`) and
-   `:114-118` (substring match of candidate name inside a log line) both match
-   on those substrings.
+1. `cli/src/commands/benchmark.js:99-107` POSTs to `/triage` with
+   `{incident_id, service, symptoms, logs}` — and **without** `nodes`,
+   `edges` or `topology`.
+2. `agent-engine/main.py:47-56` therefore builds `active_topology = {}`.
+3. `agent-engine/graph.py` runs the LangGraph graph, whose Supervisor calls
+   `infer_root_cause_topological`.
 
-The engine is, in effect, reading the label off the input. A reproducible
-test that demonstrates this is in `tests/test_datasets.py::test_label_leakage_via_metric_name`.
+Running that path over the three benchmark files gives:
+
+| Dataset | Baseline pipeline top-1 | Records producing **zero** metric evidence |
+| --- | --- | --- |
+| `benchmark_gaia.json` | **0 / 100 = 0.0 %** | 17 / 100 |
+| `benchmark_rcaeval.json` | **0 / 100 = 0.0 %** | 19 / 100 |
+| `benchmark_real_traces.json` | **8 / 50 = 16.0 %** | 13 / 50 |
+| **Total** | **8 / 250 = 3.2 %** | 49 / 250 |
+| *README claims* | *250 / 250 = 100.0 %* | — |
+
+The predictions the baseline engine actually emits are **service names** —
+`micross-pay`, `cartservice`, `paymentservice`, `frontend` — and never the
+labels `redis`, `mongodb`, `payment-service`, `traffic`, `memory_leak`.
+
+#### Why it cannot score higher
+
+1. **The candidate set is the anomaly target, and the symptoms carry no
+   `service` field.** `infer_root_cause_topological` resolves the target as
+   `a.get("service") or a.get("target") or a.get("node") or service`
+   (`math_engine.py:89`). The dataset symptoms have none of the first
+   three, so the target is always the incident's *service name*. Three of
+   the five label classes (`mongodb`, `traffic`, `memory_leak`) are
+   therefore **structurally unreachable** — 152 of 250 records have a label
+   the engine cannot emit under any circumstances.
+2. **No topology is sent.** `get_downstream_descendants` always returns
+   `[]`, so the topological reasoning — the one genuinely interesting idea
+   in the engine — never executes in the benchmark at all.
+3. **`MetricAgent` cannot see the dataset's z-scores.** It recomputes them
+   against an in-process history that starts empty
+   (`agents.py:11,21-22`), so z is `0.0` for every metric on the first
+   observation. Only the hardcoded thresholds can produce evidence, and
+   `error_rate` is misclassified as `TRAFFIC` (`math_engine.py:29-34`, the
+   keyword-ordering bug), so it produces none. 49 of 250 records yield no
+   metric evidence whatsoever.
+4. **The confusion matrix was hardcoded** to exactly the five label classes
+   (`benchmark.js:78-84`), so a prediction outside the set was never
+   counted as a false positive.
+
+#### The label also leaks
+
+Independently of the above, the label is recoverable from the input alone.
+Across the 250 records there are only 36 distinct metric-name sets, and
+**none is associated with more than one label**. A model that learns only
+`metric-name-set → label` and never inspects a value, a baseline, a
+z-score or a log line scores **50 / 50 on the held-out half** of both
+`benchmark_gaia.json` and `benchmark_rcaeval.json`. See
+`tests/test_datasets.py::test_memorising_1nn_achieves_perfect_accuracy_on_a_heldout_split`.
+
+#### Enforcement
+
+- `tests/test_baseline_claim_reproduction.py` asserts the baseline pipeline
+  scores below 20 % and that it predicts service names rather than labels.
+  It is inverted in Phase 6.
+- `nexus evaluate` now runs a **leakage detector** before reporting any
+  accuracy (`nexus/evaluate.py::detect_label_leakage`) and prints a warning
+  when the label is recoverable from the features.
 
 **Replacement claim (to be produced in Phase 6):** accuracy of the
 topology-aware probabilistic engine on a held-out split of the synthetic
@@ -115,7 +163,7 @@ unconditionally, regardless of which file was actually loaded.
 
 | # | Claim | Location | Label | Finding |
 | --- | --- | --- | --- | --- |
-| D1 | "OVERALL ACCURACY: 100.0 %" | `README.md:131` | `UNVERIFIED` | See §1.1. |
+| D1 | "OVERALL ACCURACY: 100.0 %" | `README.md:131` | **`UNREPRODUCIBLE`** | See §1.1. The baseline pipeline scores 8/250 = 3.2 %, not 250/250. The number could not have been produced by the code in this repository. |
 | D2 | Per-class precision/recall/F1 of 100 % across 5 classes | `README.md:138-142` | `UNVERIFIED` | Same cause as D1. Additionally the five classes are *not* mutually exclusive in the data: `payment-service` failures and `memory_leak` failures are both observed on `payment-service`, and the taxonomy mixes a *component* (`redis`), a *workload* (`traffic`) and a *defect* (`memory_leak`) at the same level. |
 | D3 | "RCAEval … (100 Cases - Online Boutique / TrainTicket)" | `benchmark.js:34` | `UNVERIFIED` | The file loaded is a synthetic lookalike. See §1.3. |
 | D4 | "GAIA … (100 Cases - CloudWise MicroSS)" | `benchmark.js:40` | `UNVERIFIED` | Same. |

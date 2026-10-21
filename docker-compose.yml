@@ -1,65 +1,58 @@
-version: "3.8"
+# NEXUS local environment.
+#
+# Reduced stack (ADR 0001, 0002):
+#   postgres  the single source of truth for durable state, with pgvector
+#   redis     sessions and job delivery (Redis Streams)
+#
+# Removed from the baseline: MongoDB, Redpanda/Kafka, Qdrant.
+#   - MongoDB  : superseded by PostgreSQL (ADR 0001)
+#   - Redpanda : write-only, no consumer existed (ADR 0002)
+#   - Qdrant   : pgvector replaces it once retrieval equivalence is shown
+#                (see docs/claims-audit.md G3; Qdrant is retained in the
+#                repository until then, but is no longer a runtime dependency)
+#
+# The Node microservices and NGINX are *workload fixtures*, not product
+# infrastructure. They are added to this file in Phase 2, when they are
+# instrumented for trace propagation (ADR 0007).
+
+name: nexus
 
 services:
-  mongodb:
-    image: mongo:7
-    container_name: nexus-mongodb
-    restart: always
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo_data:/data/db
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: nexus-postgres
+    restart: unless-stopped
     environment:
-      MONGO_INITDB_DATABASE: nexus
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus
+      POSTGRES_DB: nexus
+    ports:
+      - "${NEXUS_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
 
   redis:
     image: redis:7-alpine
     container_name: nexus-redis
-    restart: always
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${NEXUS_REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
-
-  redpanda:
-    image: docker.redpanda.com/redpandadata/redpanda:latest
-    container_name: nexus-redpanda
-    restart: always
-    command:
-      - redpanda
-      - start
-      - --overprovisioned
-      - --smp
-      - "1"
-      - --memory
-      - "512M"
-      - --reserve-memory
-      - "0M"
-      - --node-id
-      - "0"
-      - --check=false
-      - --kafka-addr
-      - PLAINTEXT://0.0.0.0:9092
-      - --advertise-kafka-addr
-      - PLAINTEXT://localhost:9092
-    ports:
-      - "9092:9092"
-      - "9644:9644"
-    volumes:
-      - redpanda_data:/var/lib/redpanda/data
-
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: nexus-qdrant
-    restart: always
-    ports:
-      - "6333:6333"
-      - "6334:6334"
-    volumes:
-      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
 
 volumes:
-  mongo_data:
+  postgres_data:
   redis_data:
-  redpanda_data:
-  qdrant_data:

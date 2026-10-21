@@ -1,32 +1,35 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: pre-refactor baseline
+> ## ⚠️ Status: Phase 1 complete
 >
-> This README describes the **inherited baseline**, frozen at commit `2f4e871`
-> and captured by the test suite in `tests/`. NEXUS is being rebuilt around
-> three pillars: reliable distributed execution, calibrated mathematical
-> diagnosis, and evidence-grounded investigation.
->
-> **Several claims in the original README were false and have been removed
-> rather than restated.** The full audit is in
-> [`docs/claims-audit.md`](docs/claims-audit.md), and it is executable — see
-> [`tests/test_datasets.py`](tests/test_datasets.py) and
-> [`tests/test_known_defects.py`](tests/test_known_defects.py).
+> The baseline this repository inherited was frozen at commit `2f4e871` and
+> audited before any architectural change. **Several of its claims were
+> false, and they have been removed rather than restated.** The full audit
+> is [`docs/claims-audit.md`](docs/claims-audit.md), and it is executable.
 >
 > | Original claim | Reality |
 > | --- | --- |
-> | "OVERALL ACCURACY: 100.0%" | **Removed.** The label is encoded in the metric names. A memorising 1-NN trained on half the data scores **50/50 on the held-out half** of two of the three benchmark files. |
-> | "GAIA" / "RCAEval" benchmark suites | **Removed.** Those JSON files are synthetic lookalikes, not the published benchmarks. The genuine RCAEval data is reachable and is labelled `EXTERNAL`. |
+> | "OVERALL ACCURACY: 100.0%" | **Removed — and unreproducible.** Replaying the baseline's own evaluation path scores **8/250 = 3.2 %**, not 250/250. The predictions it emits are service names (`micross-pay`, `cartservice`), never the labels. Reproduce with `python scripts/audit/reproduce_baseline_claim.py`. |
+> | "GAIA" / "RCAEval" benchmark suites | **Removed.** Those JSON files are synthetic lookalikes, not the published benchmarks. Their provenance is now recorded in `datasets/MANIFEST.json`. |
 > | "MEAN TIME TO DIAGNOSE: 21 ms" | **Removed.** It measured a loopback HTTP round trip, not diagnosis. |
 > | "100-scenario automated chaos benchmark" | **Removed.** No fault injection existed. `nexus inject` was documented but never registered. |
-> | "Ingests telemetry via Redpanda (Kafka)" | **Removed.** Kafka was write-only — nothing consumed it. |
+> | "Ingests telemetry via Redpanda (Kafka)" | **Removed.** Kafka was write-only — nothing consumed it. Redpanda and `kafkajs` are deleted (ADR 0002). |
 > | "If the vector database has an outage, the system still diagnoses" | **Removed.** `agent-engine/rag.py` opens a Qdrant client in `__init__`, so the app could not start without it. |
+>
+> **Also removed in Phase 1:** MongoDB and the Node.js gateway (superseded by
+> PostgreSQL + FastAPI, ADR 0001/0010) and the Node.js CLI (superseded by
+> Typer). The Node microservices survive as *workload fixtures*, not as
+> product infrastructure.
 >
 > **Current build:** [`docs/plan.md`](docs/plan.md) ·
 > **Decisions:** [`docs/adr/`](docs/adr/) ·
 > **CLI contract:** [`docs/cli-contract.md`](docs/cli-contract.md)
 
-NEXUS is an autonomous Site Reliability Engineering (SRE) incident intelligence and root-cause analysis platform. It ingests high-frequency telemetry across distributed microservices via Redpanda (Kafka), correlates statistical anomalies using multi-agent state machines (LangGraph), grounds diagnostics in historical runbooks using vector retrieval (Qdrant), and calculates root-cause probabilities via Bayesian evidence fusion.
+NEXUS is an incident intelligence and SRE triage system. It ingests telemetry
+across distributed microservices, correlates statistical anomalies, grounds
+diagnoses in historical runbooks, and fuses evidence into a ranked,
+*calibrated* set of root-cause hypotheses — then executes only allowlisted,
+approved, independently verified remediation.
 
 ## Core Architectural Principle
 LLM != Decision Maker. 
@@ -42,124 +45,134 @@ If the LLM or vector database experiences an outage, the system still detects, s
 > application failed to import and never started at all. The principle was
 > right; the wiring contradicted it.
 >
-> The principle is preserved in the rebuild and is now enforced by a test:
-> `tests/test_known_defects.py::test_defect_agent_engine_requires_qdrant_to_import`
-> documents the defect, and the Phase 1 fix inverts it.
+> It is now true by construction. The rebuilt API (`nexus/api/app.py`) does
+> not import the vector store at module scope at all, and the retrieval layer
+> is required to degrade rather than fail. The legacy `agent-engine/` package
+> is retained only as the transitional diagnosis adapter and is removed in
+> Phase 5.
 
 ---
 
-## Polyglot System Topology
+## System Topology
 
 ```
 +--------------------------------------------------------------------------+
-|                           OPERATOR CLIENTS                               |
+|                        OPERATOR  (Typer CLI)                              |
 |                                                                          |
-|   nexus auth login / register       nexus status                         |
-|   nexus incidents                   nexus triage <id>                    |
-|   nexus inject <scenario>           nexus evaluate --count 100           |
+|   nexus up / down                    nexus incidents list|show <id>      |
+|   nexus auth login                   nexus diagnosis explain <id>         |
+|   nexus monitor start                 nexus chaos inject <scenario>       |
+|   nexus evaluate --dataset <path>     nexus benchmark reliability         |
 +------------------------------------+-------------------------------------+
-                                     |
-                                     | HTTP + Session Token
+                                     | HTTP + session token
                                      v
 +--------------------------------------------------------------------------+
-|                    NODE.JS GATEWAY & SESSION DAEMON                      |
+|                     NEXUS API  (FastAPI, Python)                         |
 |                                                                          |
-|   - Authentication: Salt + Scrypt hashing (MongoDB)                      |
-|   - Stateful Sessions: Redis (Sliding 24h TTL, instant revocation)       |
-|   - Service Registry & Incident State Machine                            |
-+-------------------+----------------------------------+-------------------+
-                    |                                  |
-                    v                                  v
-             +--------------+                   +--------------+
-             |   MongoDB    |                   |    Redis     |
-             |   Durable    |                   | Session Store|
-             |   Storage    |                   | Locks/Dedupe |
-             +--------------+                   +--------------+
-                    ^                                  ^
-                    |                                  |
-        +===========+==================================+===========+
-        |                    REDPANDA (KAFKA)                      |
-        |        Topics: metric-events / system-events             |
-        +===========================+==============================+
-                                    |
-                                    | Telemetry Stream
-                                    v
-+--------------------------------------------------------------------------+
-|                 PYTHON AGENT ENGINE (FastAPI + LangGraph)                |
-|                                                                          |
-|   - Observation Layer: Z-Score (variance-floor), EWMA, Isolation Forest  |
-|   - Multi-Agent Graph: Metric, Log, Dependency, and RAG Agents           |
-|   - Vector Knowledge Base: Qdrant (Runbooks & Postmortems)               |
-|   - Inference Engine: Grouped Bayesian Posterior Probability Updates     |
-|   - Decision Policy: Confidence > 0.80 -> Automated Mitigation           |
-+--------------------------------------------------------------------------+
+|   - Authentication: scrypt + per-user salt, Redis session (24h sliding)  |
+|   - Service registry / topology                                         |
+|   - Incident ledger, evidence, diagnoses, actions, approvals, audit      |
+|   - Transactional outbox  <-- incident + pending event, one txn         |
++---------------------+--------------------------------+-------------------+
+                      |                                |
+                      v                                v
+          +--------------------+            +--------------------+
+          |    PostgreSQL      |            |       Redis        |
+          |  + pgvector        |            |  sessions           |
+          |                    |            |  Streams (jobs)     |
+          | SOURCE OF TRUTH    |            |  DELIVERY ONLY      |
+          | incidents          |            +--------------------+
+          | outbox / jobs      |                      ^
+          | evidence           |                      |
+          | diagnoses          |            +---------+---------+
+          | actions / audit    |            |                   |
+          | spans / logs       |       relay (outbox ->    worker (claims,
+          | metric_samples     |        Redis Streams)     investigates,
+          +--------------------+                              persists)
+                ^          ^                                     |
+                |          |                                     v
+                |     +------------+                  +--------------------+
+                |     | nexus_core |                  |  LangGraph        |
+                |     | pure math  |                  |  investigation    |
+                |     | no I/O     |                  |  (Pg checkpointer)|
+                |     +------------+                  +--------------------+
+                |                                        |
+     +----------+-----------+                            v
+     |  workload fixtures   |                  actions / approvals
+     |  order, payment,      |                  (approval gate,
+     |  inventory, nginx     |                   independent verification)
+     |  + traceparent        |
+     +----------------------+
 ```
+
+**Who owns what**
+
+| Store | Owns | Never holds |
+| --- | --- | --- |
+| PostgreSQL | all durable state | - |
+| Redis | sessions, job delivery, leases | business state |
+| LangGraph checkpointer | workflow position | incident status |
+| `nexus_core` | evidence to posterior | anything from the outside world |
+
+See [`docs/adr/`](docs/adr/) for the reasoning behind each of these.
 
 ---
 
 ## Quickstart
 
-### 1. Start Infrastructure
-```bash
-docker compose up -d
-```
-Spins up:
-- MongoDB (:27017)
-- Redis (:6379)
-- Redpanda Kafka (:9092)
-- Qdrant Vector DB (:6333)
+### 1. Start everything
 
-### 2. Start Gateway
 ```bash
-cd backend/gateway
-npm install
-node index.js
+pip install -e .
+nexus up
 ```
 
-### 3. Start Microservices & Traffic Generator
+`nexus up` starts PostgreSQL (with pgvector) and Redis via Docker Compose,
+waits for both to become healthy, and applies the schema. On a clean machine
+no configuration is needed; if a port is already taken, put
+`NEXUS_POSTGRES_PORT` / `NEXUS_REDIS_PORT` in a `.env` file.
+
+### 2. Start the API
+
+```bash
+nexus api
+```
+
+Or in the background:
+
+```bash
+uvicorn nexus.api.app:app --host 127.0.0.1 --port 8000
+```
+
+### 3. Start the workload fixtures
+
 ```bash
 cd backend/services
 npm install
+node order.js &
 node payment.js &
 node inventory.js &
-node order.js &
 ```
 
 > `node simulator.js &` was listed in the original quickstart but that file
 > was never committed. Use `nexus stress` (below) to generate load instead.
 
-### 4. Start Python Agent Engine
+### 4. Authenticate
+
 ```bash
-cd agent-engine
-python -m venv venv
-.\venv\Scripts\pip install -r requirements.txt
-.\venv\Scripts\python main.py
+nexus auth register admin@nexus.io admin123 "Lead SRE" --role ADMIN
 ```
 
-### 5. Run the CLI
+### 5. Inspect
+
 ```bash
-cd cli
-npm install
-
-# Authenticate operator
-node bin/nexus.js auth register admin@nexus.io admin123 "Lead SRE" --role ADMIN
-
-# Check cluster topology mesh
-node bin/nexus.js status
-
-# Triage active incident
-node bin/nexus.js triage INC-1001
-
-# Run the evaluation benchmark
-node bin/nexus.js evaluate --count 100
+nexus status                          # health + topological service mesh
+nexus incidents list                  # the incident ledger
+nexus incidents show INC-1042         # the full dossier
+nexus evaluate --dataset datasets/benchmark_real_traces.json
 ```
 
-> `node bin/nexus.js inject REDIS_OVERLOAD` was listed in the original
-> quickstart but was never registered in `cli/bin/nexus.js`. No fault
-> injection exists in this baseline. The replacement is
-> `nexus chaos inject <scenario-id>`, backed by a declarative catalogue with
-> machine-checkable ground truth — see
-> [ADR 0009](docs/adr/0009-fault-catalogue.md).
+Every read command accepts `--json`.
 
 ---
 
@@ -202,21 +215,33 @@ node bin/nexus.js evaluate --count 100
 ## Tests
 
 ```bash
-pip install pytest
-python -m pytest              # 83 tests, ~1 second, no infrastructure required
+pip install -e ".[dev]"
+python -m pytest              # 103 tests, ~2 seconds
 python -m pytest -v           # verbose
 ```
 
-The suite needs **no Docker, no Redis, no PostgreSQL and no Qdrant**. That is
-deliberate: the diagnosis engine must be evaluable in isolation, which is
-what makes a calibration study possible.
+The suite needs **no Docker, no Redis, no PostgreSQL and no Qdrant** for the
+bulk of it. That is deliberate: the diagnosis engine must be evaluable in
+isolation, which is what makes a calibration study possible. The integration
+tests skip themselves, loudly, when the stack is not running.
 
 | File | What it locks down |
 | --- | --- |
 | `tests/test_math_engine_characterization.py` | The observable behaviour of the baseline engine — the acceptance criterion for the Phase 5 rewrite |
 | `tests/test_known_defects.py` | Every known defect, asserted in executable form. When a defect is fixed, its test is **inverted in the same commit**, so the diff shows the behaviour changing from wrong to right |
+| `tests/test_baseline_claim_reproduction.py` | Proves the README's "100 % accuracy" was not produced by this repository's code |
 | `tests/test_datasets.py` | Dataset schema, and the label-leakage proof |
 | `tests/test_cli_surface.py` | The CLI command surface — the acceptance criterion for the Node → Typer port |
 | `tests/test_repo_inventory.py` | Dependency map, compose inventory, and documentation consistency |
+| `tests/test_api_integration.py` | The live guarantees: atomic outbox, rollback, deduplication, sessions, dossier |
 
 A failing `pytest` run blocks a commit.
+
+### Reproducing the audit
+
+```bash
+python scripts/audit/reproduce_baseline_claim.py
+```
+
+This replays the baseline's own evaluation path and prints the accuracy it
+actually produces, next to the number the README claimed.

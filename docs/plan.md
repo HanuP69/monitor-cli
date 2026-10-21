@@ -1,23 +1,23 @@
 # NEXUS Refactor Plan
 
-**Status:** Phase 0 complete · 2026-10-22
+**Status:** Phase 1 complete · 2026-10-22
 **Baseline commit:** `2f4e871`
 **Budget:** 21 working days (unchanged)
 
 ## Definition of done
 
-| # | Milestone | Exit guarantee | Days |
-| --- | --- | --- | --- |
-| 0 | Baseline frozen | Audit written, claims labelled, characterisation tests exist and pass, `git` history has a baseline commit | 1 |
-| 1 | Minimal stack boots | Postgres + Redis + pgvector + NEXUS API + Typer CLI start from a clean clone; Redpanda/Kafka/MongoDB/Qdrant are gone from the product path | 2 |
-| 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 |
-| 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 |
-| 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 |
-| 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 |
-| 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 |
-| 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 |
-| 8 | Release ready | Clean setup, green tests, honest benchmark report, ADRs, demo script, rewritten README | 2 |
-| | | | **21** |
+| # | Milestone | Exit guarantee | Days | State |
+| --- | --- | --- | --- | --- |
+| 0 | Baseline frozen | Audit written, claims labelled, characterisation tests exist and pass, `git` history has a baseline commit | 1 | ✅ |
+| 1 | Minimal stack boots | Postgres + Redis + pgvector + NEXUS API + Typer CLI start from a clean clone; Redpanda/Kafka/MongoDB/Qdrant are gone from the product path | 2 | ✅ |
+| 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 | |
+| 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | |
+| 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | |
+| 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | |
+| 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | |
+| 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 | |
+| 8 | Release ready | Clean setup, green tests, honest benchmark report, ADRs, demo script, rewritten README | 2 | |
+| | | | **21** | |
 
 Phase 2 and 3 are split because the reliability work has two distinct
 failure surfaces: getting a job into the system (Phase 3) and surviving
@@ -31,25 +31,48 @@ failures inside it (Phase 4).
 - [x] `docs/cli-contract.md` — frozen operator interface
 - [x] `tests/` — characterisation suite for the engine, datasets and CLI surface
 
-## Phase 1 — Reduce and port
+## Phase 1 — Reduce and port ✅
 
-**In scope**
-- Delete Redpanda, `kafkajs`, `aiokafka`, `kafka-js` topic declarations.
-  Justified by `docs/claims-audit.md` §A1: there is no consumer, so this
-  removes a cost and a false claim, not a capability.
+**Delivered**
+- **Removed** Redpanda, `kafkajs`, `aiokafka`, MongoDB, Mongoose, the
+  Node.js gateway and the Node.js CLI. Justified by
+  `docs/claims-audit.md` §A1 and §R2: Kafka was write-only, and the engine
+  never wrote to the ledger the gateway served.
   See [ADR 0002](adr/0002-redis-streams-over-redpanda.md).
-- Delete MongoDB. Port the gateway to FastAPI + PostgreSQL, preserving the
-  scrypt auth scheme and the Redis session semantics exactly
-  ([ADR 0010](adr/0010-single-language-stack.md)). PostgreSQL becomes the
-  only durable store ([ADR 0001](adr/0001-postgresql-is-source-of-truth.md)).
-- Port the CLI to Typer, one command at a time, with the characterisation
-  tests as the acceptance criterion. The command surface is frozen in
-  `docs/cli-contract.md`.
-- Add `pyproject.toml`, a real dependency set, and a `nexus` console entry
-  point.
-- Fix the Qdrant import-time coupling so the engine starts without a vector
-  database (claim audit §A3). Qdrant itself is **kept** until pgvector
-  passes an equivalence check on an expanded corpus (claim audit §G3).
+- **PostgreSQL is the single source of truth** ([ADR 0001](adr/0001-postgresql-is-source-of-truth.md)).
+  `db/schema.sql` defines 17 tables: incidents, evidence with provenance,
+  diagnoses, outbox, processed_events, dead_letters, actions, approvals,
+  audit_log, spans, log_events, metric_samples, knowledge_docs, services,
+  users and the migration ledger. `pgvector` is optional — the schema
+  degrades to full-text search when the extension is absent, and says so.
+- **FastAPI replaces the Express gateway** ([ADR 0010](adr/0010-single-language-stack.md)).
+  The scrypt password scheme and the 24 h sliding Redis session are
+  preserved bit-for-bit, so existing operator accounts still authenticate.
+- **Typer replaces the Commander CLI.** Every baseline command survives:
+  `auth register|login|logout|whoami`, `status`, `incidents`,
+  `triage`, `stress`, `evaluate`, `replay`, `monitor`.
+- **The transactional outbox is live** ([ADR 0003](adr/0003-transactional-outbox.md)).
+  `POST /api/incidents` commits the incident *and* its pending event in one
+  transaction. Verified by `tests/test_api_integration.py`: a rejected
+  duplicate leaves neither row behind.
+- **The evaluation harness now refuses to lie.** `nexus evaluate` reads
+  provenance from `datasets/MANIFEST.json`, prints it, and runs a **leakage
+  detector** that refuses to present an accuracy as a headline result when
+  the label is recoverable from the input features.
+- **The headline claim was reproduced and refuted.**
+  `scripts/audit/reproduce_baseline_claim.py` replays the baseline's own
+  evaluation path and shows **8/250 = 3.2 %**, not 100 %. Three of the five
+  label classes were structurally unreachable. See
+  `docs/claims-audit.md` §1.1.
+- `nexus up` boots the whole stack from a clean clone, waits for health,
+  applies the schema and seeds the topology.
+
+**Still open in this phase**
+- `agent-engine/` is retained as the transitional diagnosis adapter. It is
+  removed in Phase 5, when `nexus_core` implements the same interface with
+  a calibrated posterior.
+- The workload fixtures emit structured JSON but are not yet instrumented
+  for trace propagation. That is Phase 2.
 
 **Out of scope** — no new capability. If the port starts adding features,
 the port is wrong.

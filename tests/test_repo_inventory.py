@@ -27,23 +27,14 @@ PY_REQUIREMENTS = {
     "scikit-learn",
     "sentence-transformers",
     "qdrant-client",
-    "aiokafka",
     "httpx",
     "langgraph",
     "langchain-core",
 }
 
-# Node dependencies declared by the gateway and the CLI.
-GATEWAY_PACKAGE = {
-    "cookie-parser",
-    "cors",
-    "dotenv",
-    "express",
-    "ioredis",
-    "mongoose",
-}
-SERVICES_PACKAGE = {"cors", "express", "ioredis", "kafkajs"}
-CLI_PACKAGE = {"commander"}
+# Node dependencies declared by the workload fixtures. The gateway and the
+# CLI were Node projects and were removed in Phase 1 (ADR 0010).
+SERVICES_PACKAGE = {"cors", "express", "ioredis"}
 
 
 # --------------------------------------------------------------------------
@@ -58,14 +49,6 @@ def py_requirements(repo_root: Path) -> set[str]:
 
 def test_requirements_file_matches_the_expected_set(py_requirements: set[str]):
     assert py_requirements == PY_REQUIREMENTS
-
-
-def test_aiokafka_is_declared_but_unused(repo_root: Path):
-    """Evidence for ADR 0002: Kafka is a cost with no capability."""
-    for path in (repo_root / "agent-engine").glob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        assert not re.search(r"^\s*import\s+aiokafka", text, re.M), path.name
-        assert not re.search(r"^\s*from\s+aiokafka", text, re.M), path.name
 
 
 def test_scikit_learn_is_declared_but_unused(repo_root: Path):
@@ -114,58 +97,69 @@ def _node_deps(repo_root: Path, relative: str) -> set[str]:
 
 
 def test_gateway_declares_expected_dependencies(repo_root: Path):
-    assert _node_deps(repo_root, "backend/gateway") == GATEWAY_PACKAGE
+    """The Node gateway was removed in Phase 1; PostgreSQL and Redis replace
+    MongoDB and the gateway's session store."""
+    assert not (repo_root / "backend" / "gateway").exists()
 
 
 def test_services_declare_expected_dependencies(repo_root: Path):
     assert _node_deps(repo_root, "backend/services") == SERVICES_PACKAGE
 
 
-def test_cli_declares_expected_dependencies(repo_root: Path):
-    assert _node_deps(repo_root, "cli") == CLI_PACKAGE
+def test_the_node_gateway_and_cli_are_gone(repo_root: Path):
+    """Phase 1 replaced the Node gateway and the Node CLI with FastAPI and
+    Typer (ADR 0010). Their dependencies must not linger."""
+    assert not (repo_root / "backend" / "gateway").exists()
+    assert not (repo_root / "cli").exists()
 
 
-def test_kafkajs_is_used_only_to_publish(repo_root: Path):
-    """The producer exists; the consumer does not."""
+def test_kafka_is_gone_from_the_workload_fixtures(repo_root: Path):
+    """ADR 0002. The fixtures emit structured JSON to stdout instead."""
     services_dir = repo_root / "backend" / "services"
-    users = [p.name for p in services_dir.glob("*.js") if "kafkajs" in p.read_text(encoding="utf-8")]
-    assert users == ["telemetry.js"]
+
+    for path in services_dir.glob("*.js"):
+        text = path.read_text(encoding="utf-8")
+        # Check for real usage, not for mentions in explanatory comments.
+        assert not re.search(r"""(?:from|require\()\s*['"]kafkajs['"]""", text), path.name
+        assert not re.search(r"new\s+Kafka\s*\(", text), path.name
+        assert not re.search(r"producer\.send", text), path.name
+        assert "KAFKA_BROKER" not in text, path.name
 
     telemetry = (services_dir / "telemetry.js").read_text(encoding="utf-8")
-    assert "producer.send" in telemetry
-    assert "consumer" not in telemetry.lower().replace("producer", "")
-
-
-def test_mongoose_is_confined_to_the_gateway(repo_root: Path):
-    for path in (repo_root / "backend" / "services").glob("*.js"):
-        assert "mongoose" not in path.read_text(encoding="utf-8"), path.name
-    for path in (repo_root / "cli").rglob("*.js"):
-        if "node_modules" in str(path):
-            continue
-        assert "mongoose" not in path.read_text(encoding="utf-8"), path.name
+    assert "event_code" in telemetry
+    assert "publishMetric" in telemetry
 
 
 # --------------------------------------------------------------------------
 # Compose
 # --------------------------------------------------------------------------
 
-def test_compose_declares_the_current_four_services(repo_root: Path):
-    """Baseline compose: mongodb, redis, redpanda, qdrant.
+def test_compose_declares_the_reduced_two_service_stack(repo_root: Path):
+    """The runtime stack is PostgreSQL (with pgvector) and Redis.
 
-    Phase 1 target: postgres (+pgvector), redis, and the NEXUS app
-    services. Invert this assertion when the compose file is rewritten.
+    Phase 1 target, per ADR 0001 and ADR 0002. The baseline declared four
+    services: mongodb, redis, redpanda and qdrant.
     """
     compose = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
-    for service in ("mongodb:", "redis:", "redpanda:", "qdrant:"):
-        assert service in compose
-    assert "postgres:" not in compose
-    assert "pgvector" not in compose
+
+    assert "postgres:" in compose
+    assert "pgvector/pgvector" in compose
+    assert "redis:" in compose
+    assert "mongodb:" not in compose
+    assert "redpanda" not in compose
+    assert "qdrant" not in compose
 
 
-def test_postgres_is_not_yet_part_of_the_stack(repo_root: Path):
-    """There is no durable relational store in the baseline."""
+def test_postgres_is_the_durable_store(repo_root: Path):
+    """PostgreSQL has replaced MongoDB as the durable store."""
     compose = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "postgres" not in compose.lower()
+    assert "postgres" in compose.lower()
+
+    schema = (repo_root / "db" / "schema.sql").read_text(encoding="utf-8")
+    for table in ("incidents", "outbox", "diagnoses", "evidence", "actions",
+                  "approvals", "audit_log", "spans", "log_events",
+                  "metric_samples", "processed_events", "dead_letters"):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in schema, table
 
 
 # --------------------------------------------------------------------------
