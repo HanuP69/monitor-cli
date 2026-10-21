@@ -34,13 +34,45 @@ app = typer.Typer(
 auth_app = typer.Typer(help="Manage the operator session.")
 incidents_app = typer.Typer(help="Inspect the incident ledger.")
 monitor_app = typer.Typer(help="Run the monitoring daemon.")
+worker_app = typer.Typer(help="Run the investigation worker and the outbox relay.")
+relay_app = typer.Typer(help="Run the outbox relay.")
 
 app.add_typer(auth_app, name="auth")
 app.add_typer(incidents_app, name="incidents")
 app.add_typer(monitor_app, name="monitor")
+app.add_typer(worker_app, name="worker")
+app.add_typer(relay_app, name="relay")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+
+
+def configure_logging() -> None:
+    """Send the application's log records to stdout.
+
+    Without this, `logging.info(...)` goes nowhere — the root logger has
+    no handler until something configures one. A worker that processes
+    incidents silently is indistinguishable from a worker that is not
+    running, which is the failure mode this project exists to detect.
+    """
+    import logging
+
+    level = getattr(logging, get_settings().log_level.upper(), logging.INFO)
+    root = logging.getLogger()
+    if not root.handlers:
+        logging.basicConfig(
+            level=level,
+            format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+            datefmt="%H:%M:%S",
+            stream=sys.stdout,
+        )
+    else:
+        root.setLevel(level)
+
+    # httpx logs every request at INFO, which drowns the operator's output.
+    # The interesting failures are already surfaced as exceptions.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 # ---------------------------------------------------------------------------
@@ -476,6 +508,9 @@ app.command("replay")(ops.replay)
 app.command("traces")(ops.traces)
 monitor_app.command("start")(ops.monitor_start)
 monitor_app.command("status")(ops.monitor_status)
+worker_app.command("start")(ops.worker_start)
+worker_app.command("status")(ops.worker_status)
+relay_app.command("start")(ops.relay_start)
 
 
 # ---------------------------------------------------------------------------
@@ -483,6 +518,7 @@ monitor_app.command("status")(ops.monitor_status)
 # ---------------------------------------------------------------------------
 
 def main() -> None:
+    configure_logging()
     try:
         app()
     except NexusError as exc:

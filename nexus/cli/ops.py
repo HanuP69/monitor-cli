@@ -306,6 +306,105 @@ def monitor_status(as_json: bool = typer.Option(False, "--json", help="Machine-r
 
 
 # ---------------------------------------------------------------------------
+# worker and relay
+# ---------------------------------------------------------------------------
+
+def worker_start(
+    name: Optional[str] = typer.Option(None, "--name", help="Worker identity."),
+    ticks: Optional[int] = typer.Option(None, "--ticks", help="Stop after N polls."),
+    block_ms: int = typer.Option(1000, "--block-ms", help="Read timeout in ms."),
+) -> None:
+    """Run an investigation worker.
+
+    The worker consumes jobs from Redis Streams, investigates them, and
+    acknowledges them only after the result has been committed.
+    """
+    from ..worker import InvestigationWorker
+
+    worker = InvestigationWorker(name=name, max_ticks=ticks, block_ms=block_ms)
+    render.banner("NEXUS // INVESTIGATION WORKER", f"{worker.name} on {worker.group}")
+    try:
+        worker.run()
+    except KeyboardInterrupt:  # pragma: no cover - interactive
+        render.ok(f"worker stopped (processed={worker.processed})")
+
+
+def relay_start(
+    batches: Optional[int] = typer.Option(None, "--batches", help="Stop after N batches."),
+    interval_ms: int = typer.Option(250, "--interval-ms", help="Poll interval in ms."),
+) -> None:
+    """Run the outbox relay.
+
+    The relay moves committed events from the `outbox` table into Redis
+    Streams. It is a separate process from the API on purpose: the API must
+    stay responsive, and the relay may block on a database or a broker for
+    as long as it likes without affecting anyone.
+    """
+    from ..relay import OutboxRelay
+
+    relay = OutboxRelay(interval_ms=interval_ms)
+    render.banner("NEXUS // OUTBOX RELAY", "outbox -> Redis Streams")
+    try:
+        relay.run(max_batches=batches)
+    except KeyboardInterrupt:  # pragma: no cover - interactive
+        render.ok(f"relay stopped (published={relay.published})")
+
+
+def worker_status(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
+    """Show the queue state: backlog, pending, dead letters, outbox."""
+    from .. import db
+    from ..config import get_settings as _settings
+
+    cfg = _settings()
+    payload: dict = {}
+    try:
+        with db.connection() as conn:
+            payload["incidents"] = dict(db.fetch_one(
+                conn,
+                "SELECT count(*) FILTER (WHERE status NOT IN ('RESOLVED','CLOSED')) AS open, "
+                "       count(*) AS total FROM incidents",
+            ))
+            payload["outbox"] = dict(db.fetch_one(
+                conn,
+                "SELECT count(*) FILTER (WHERE published_at IS NULL) AS unpublished, "
+                "       count(*) AS total FROM outbox",
+            ))
+            payload["processed_events"] = dict(db.fetch_one(
+                conn, "SELECT count(*) AS total FROM processed_events",
+            ))
+            payload["dead_letters"] = dict(db.fetch_one(
+                conn, "SELECT count(*) AS total FROM dead_letters",
+            ))
+    except Exception as exc:
+        payload["error"] = str(exc)
+
+    try:
+        from .. import bus
+
+        payload["stream"] = {
+            "name": cfg.job_stream,
+            "length": bus.stream_length(cfg.job_stream, cfg),
+            "pending": bus.pending_count(cfg.job_stream, cfg.consumer_group, cfg),
+        }
+    except Exception as exc:
+        payload["stream"] = {"error": str(exc)}
+
+    if as_json:
+        render.emit(payload, True)
+        return
+
+    render.banner("NEXUS // QUEUE STATUS")
+    incidents = payload.get("incidents", {})
+    outbox = payload.get("outbox", {})
+    stream = payload.get("stream", {})
+    render.note(f"INCIDENTS:      {incidents.get('open', '?')} open / {incidents.get('total', '?')} total")
+    render.note(f"OUTBOX:         {outbox.get('unpublished', '?')} unpublished / {outbox.get('total', '?')} total")
+    render.note(f"STREAM:         {stream.get('length', '?')} messages, {stream.get('pending', '?')} pending")
+    render.note(f"PROCESSED:      {payload.get('processed_events', {}).get('total', '?')}")
+    render.note(f"DEAD LETTERS:   {payload.get('dead_letters', {}).get('total', '?')}")
+
+
+# ---------------------------------------------------------------------------
 # traces
 # ---------------------------------------------------------------------------
 

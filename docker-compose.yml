@@ -80,6 +80,12 @@ services:
     build:
       context: .
       dockerfile: docker/api/Dockerfile
+    # The API, the relay and the worker are the same image. Giving each
+    # service its own `build:` makes compose derive a separate image name
+    # per service -- and then `docker compose build api` rebuilds only the
+    # API, leaving the worker running the previous build. That is a build
+    # that reports success and ships the wrong code.
+    image: nexus-api:latest
     container_name: nexus-api
     restart: unless-stopped
     environment:
@@ -108,6 +114,43 @@ services:
       - "${NEXUS_NGINX_PORT:-8080}:80"
     depends_on:
       order-service:
+        condition: service_healthy
+
+  # The outbox relay: moves committed events into Redis Streams.
+  #
+  # It is a separate process from the API on purpose. The API must stay
+  # responsive; the relay may block on a database or a broker for as long
+  # as it likes without affecting anyone. Restarting or replacing it does
+  # not touch the request path.
+  relay:
+    image: nexus-api:latest
+    container_name: nexus-relay
+    restart: unless-stopped
+    command: ["nexus", "relay", "start"]
+    environment: &nexus-env
+      NEXUS_DATABASE_URL: postgresql://nexus:nexus@postgres:5432/nexus
+      NEXUS_REDIS_URL: redis://redis:6379/0
+      NEXUS_LOG_LEVEL: INFO
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # The investigation worker: claims a job, investigates it, persists the
+  # result, and only then acknowledges it.
+  #
+  # Scale this to demonstrate that parallelism is safe: two workers must
+  # never investigate the same incident twice, and a worker that dies
+  # mid-investigation must not corrupt the result.
+  worker:
+    image: nexus-api:latest
+    container_name: nexus-worker
+    restart: unless-stopped
+    command: ["nexus", "worker", "start", "--name", "worker-1"]
+    environment:
+      <<: *nexus-env
+      NEXUS_WORKER_NAME: worker-1
+    depends_on:
+      api:
         condition: service_healthy
 
   order-service:

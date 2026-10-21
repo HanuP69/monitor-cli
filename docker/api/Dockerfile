@@ -18,11 +18,18 @@ COPY nexus_core/ ./nexus_core/
 
 # Installs the runtime dependencies and the package itself, which provides
 # the `nexus` console script used by the start command below.
+#
+# The build context MUST exclude `build/` and `*.egg-info/`. setuptools'
+# `build_py` copies sources into `build/lib` and *skips* files whose target
+# is newer than the source, so a stale `build/` in the context produces an
+# image that reports a successful build and ships the wrong code. See
+# .dockerignore.
 RUN pip install --no-cache-dir .
 
 COPY db/ ./db/
 COPY knowledge/ ./knowledge/
 COPY scripts/ ./scripts/
+COPY nexus.config.json ./nexus.config.json
 
 EXPOSE 8000
 

@@ -105,3 +105,70 @@ application logic.
 - *Exactly-once via the broker.* Redis Streams has no exactly-once mode, and
   even where it exists the guarantee ends at the broker boundary, not across
   the database write.
+
+---
+
+## What was built (Phase 3)
+
+### The ordering that matters
+
+```
+claim -> investigate -> persist (durably) -> acknowledge
+```
+
+The acknowledgement comes **last**, and only after the result has been
+committed to PostgreSQL. If the worker dies at any point before the ack,
+the message is redelivered and the work is redone. That is at-least-once
+delivery, and it is safe because the investigation is read-only, the write
+is idempotent, and the fencing token stops a slow worker from overwriting
+a newer one.
+
+Acknowledging before persisting would be exactly backwards: the job would
+be gone and the incident would never be investigated, and nothing would
+report it.
+
+### The idempotency marker
+
+The outbox id travels with the message and is inserted into
+`processed_events` **in the same transaction** as the diagnosis:
+
+```sql
+BEGIN;
+  INSERT INTO processed_events (event_id, incident_id, worker)
+  VALUES (...) ON CONFLICT (event_id) DO NOTHING;   -- 0 rows => already done
+  UPDATE incidents SET status = 'DIAGNOSED' ... WHERE id = ? AND lease_epoch = ?;
+  INSERT INTO diagnoses ...;
+  INSERT INTO evidence ...;
+COMMIT;
+```
+
+A duplicate delivery finds the row already there, does nothing, and
+acknowledges. The `ON CONFLICT DO NOTHING` returning zero rows is the
+signal, so the check is in the database rather than in a read-then-write
+race.
+
+### The fencing token in practice
+
+```python
+epoch = self.acquire_lease(conn, incident_id)   # lease_epoch + 1
+result = investigate(incident)                   # may take a while
+self.persist(incident_id, event_id, epoch, result)
+```
+
+and `persist` ends with:
+
+```sql
+UPDATE incidents SET status = 'DIAGNOSED' WHERE id = ? AND lease_epoch = ?
+```
+
+If the lease was taken over while the investigation was running, that
+statement affects **zero rows**, the transaction is rolled back — so the
+idempotency marker is not committed for work that was not done — and the
+stale result is discarded.
+
+### The relay
+
+`nexus/relay.py` claims unpublished rows with `FOR UPDATE SKIP LOCKED` and
+a short lease on `available_at`, publishes them to `nexus:jobs`, and marks
+them published. A crash between the publish and the mark means the row is
+published again, which is absorbed by the worker's idempotency.

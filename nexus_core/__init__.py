@@ -30,7 +30,7 @@ Why it matters:
 | `stats` | Robust baselines (median + MAD), EWMA, change-point detection, the canonical z-score |
 | `series` | Bucketed metric series — the durable representation of a metric history |
 | `anomaly` | Combining the statistics into a single verdict |
-| `diagnosis` | *From Phase 5* — evidence to calibrated posterior (ADR 0006) |
+| `diagnosis` | Evidence to a ranked hypothesis. *Becomes a calibrated posterior in Phase 5* (ADR 0006) |
 """
 
 __all__ = ["__version__", "stats", "series", "anomaly"]

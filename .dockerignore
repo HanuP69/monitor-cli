@@ -7,10 +7,20 @@ node_modules
 **/*.pyc
 .pytest_cache
 **/.pytest_cache
+
+# Build artefacts. These MUST be excluded: setuptools' `build_py` copies
+# sources into `build/lib` and *skips* files whose target is newer than the
+# source. A stale `build/` copied into the image therefore produces a
+# package that silently lacks recent changes — a build that reports success
+# and ships the wrong code.
+build
+**/build
 *.egg-info
 **/*.egg-info
+
 venv
 .venv
 datasets
 docs
+scripts/audit
 *.log

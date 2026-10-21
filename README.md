@@ -1,6 +1,6 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: Phase 2 complete
+> ## ⚠️ Status: Phase 3 complete
 >
 > The baseline this repository inherited was frozen at commit `2f4e871` and
 > audited before any architectural change. **Several of its claims were
@@ -169,7 +169,17 @@ nexus status                          # health + topological service mesh
 nexus incidents list                  # the incident ledger
 nexus incidents show INC-1042         # the full dossier
 nexus traces <trace-id>               # the request path, as a tree
+nexus worker status                   # queue depth, backlog, dead letters
 nexus evaluate --dataset datasets/benchmark_real_traces.json
+```
+
+The event path runs on its own: the **relay** moves committed events from
+the outbox into Redis Streams, and the **worker** claims a job,
+investigates it, persists the result and only then acknowledges it.
+
+```bash
+nexus relay start                     # the outbox -> stream relay
+nexus worker start --name worker-2   # another worker
 ```
 
 Every read command accepts `--json`.
@@ -216,7 +226,7 @@ Every read command accepts `--json`.
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest              # 192 tests, ~4 seconds
+python -m pytest              # 222 tests, ~10 seconds
 python -m pytest -v           # verbose
 ```
 
@@ -240,6 +250,8 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_trace_context.py` | W3C `traceparent` against the specification |
 | `tests/test_telemetry_ingest.py` | Ingest idempotency, and that metric labels carry no request-level identifiers |
 | `tests/test_trace_propagation.py` | The end-to-end proof: a request through NGINX leaves one connected trace |
+| `tests/test_core_diagnosis.py` | The move of the engine into `nexus_core` was behaviour-preserving — both implementations are run over the same inputs |
+| `tests/test_event_pipeline.py` | The event path: outbox → relay → stream → worker → diagnosis, including idempotency, leases and the fencing token |
 
 A failing `pytest` run blocks a commit.
 

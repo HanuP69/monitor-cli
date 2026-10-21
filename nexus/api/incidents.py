@@ -249,7 +249,13 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
                     """,
                     (
                         payload.id,
-                        str(symptom.get("service") or symptom.get("target") or payload.service),
+                        # The `symptom:` prefix distinguishes the symptoms that
+                        # were recorded when the incident was raised from the
+                        # evidence an investigation gathers later. Without it
+                        # the investigator reads its own output back as input.
+                        "symptom:" + str(
+                            symptom.get("service") or symptom.get("target") or payload.service
+                        ),
                         symptom.get("value"),
                         symptom.get("baseline"),
                         json.dumps(symptom, default=str),
@@ -279,10 +285,17 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
                 ),
             )
     except Exception as exc:
+        # A duplicate incident id and a duplicate open condition are both
+        # conflicts the caller can act on, not server faults.
         if "incidents_one_open_per_fingerprint" in str(exc):
             raise HTTPException(
                 status_code=409,
                 detail="An open incident already exists for this condition",
+            ) from exc
+        if "incidents_pkey" in str(exc):
+            raise HTTPException(
+                status_code=409,
+                detail=f"An incident with the id '{payload.id}' already exists",
             ) from exc
         raise
 

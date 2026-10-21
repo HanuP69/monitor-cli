@@ -11,7 +11,7 @@
 | 0 | Baseline frozen | Audit written, claims labelled, characterisation tests exist and pass, `git` history has a baseline commit | 1 | ✅ |
 | 1 | Minimal stack boots | Postgres + Redis + pgvector + NEXUS API + Typer CLI start from a clean clone; Redpanda/Kafka/MongoDB/Qdrant are gone from the product path | 2 | ✅ |
 | 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 | ✅ |
-| 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | |
+| 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | ✅ |
 | 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | |
 | 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | |
 | 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | |
@@ -128,16 +128,72 @@ the port is wrong.
   PostgreSQL client, because the fixtures do not talk to PostgreSQL yet.
   That changes when the services gain a real database dependency.
 
-## Phase 3 — End-to-end event path
+## Phase 3 — End-to-end event path ✅
 
-- PostgreSQL schema: `incidents`, `evidence`, `diagnoses`, `outbox`,
-  `processed_events`, `actions`, `approvals`, `audit_log`, `spans`,
-  `log_events`, `metric_samples`, `knowledge_docs` (+`pgvector`).
-- Transactional outbox (ADR 0003): incident + pending event in one
-  transaction; a separate relay publishes to Redis Streams.
-- Idempotency: `processed_events` primary key; `incidents` unique partial
-  index on fingerprint for open incidents (ADR 0005).
-- One worker process: claim → investigate → persist → acknowledge.
+**Delivered**
+- **The outbox relay** (`nexus/relay.py`) — a separate process that moves
+  committed events into Redis Streams. It is separate from the API on
+  purpose: the API must stay responsive, and the relay may block on a
+  database or a broker for as long as it likes. Rows are claimed with
+  `FOR UPDATE SKIP LOCKED` and a short lease, so two relays will not
+  publish the same row concurrently.
+- **The investigation worker** (`nexus/worker.py`) — claims a job,
+  investigates it, persists the result, and **only then acknowledges it**.
+  The ordering is the whole point: acknowledging first would mean the job
+  is gone and the incident is never investigated, and nothing reports it.
+- **Idempotent consumption.** The outbox id travels with the message and
+  is written to `processed_events` **in the same transaction** as the
+  diagnosis. A duplicate delivery finds the row, does nothing, and
+  acknowledges.
+- **Leases with a fencing token.** `lease_epoch` increments on every
+  acquisition and every write presents the epoch it was given. A worker
+  whose lease expired writes **zero rows**, and discards its result.
+- **The investigation** (`nexus/investigation.py`) gathers evidence with
+  provenance — symptoms, the dependency graph from the service registry,
+  the durable metric series, and the **candidate trigger requests** from
+  the trace store — then runs the diagnosis over it.
+- **The diagnosis engine moved into `nexus_core`** (ADR 0006). The move was
+  behaviour-preserving, and that is *asserted*:
+  `tests/test_core_diagnosis.py` runs both implementations over the same
+  inputs and requires identical output. The product image no longer ships
+  the legacy `agent-engine` directory.
+- **The topology now comes from the service registry**, not from a file.
+  The hypothesis space is the registry's graph, so there is one source of
+  truth for the dependency structure (ADR 0001).
+
+**Verified end to end**
+
+```
+incident created -> outbox row -> relay -> Redis Streams -> worker
+  -> evidence gathered -> diagnosis -> persisted -> acknowledged
+```
+
+`nexus incidents show INC-1042` renders the timeline, the evidence matrix
+with provenance, the ranked hypotheses with their posteriors, and the
+candidate trigger requests with their trace ids.
+
+**Lessons recorded**
+- **The investigation must not read back its own output.** The symptoms and
+  the investigation's evidence live in the same table, so the investigator
+  re-wrote the symptoms it read, and the table grew on every pass. The
+  symptoms are now marked `symptom:<service>` and are read back, but not
+  re-written.
+- **A build that reports success can ship the wrong code.** Each compose
+  service with its own `build:` gets its own derived image name, so
+  `docker compose build api` rebuilt only the API and left the worker
+  running the previous build. The API, the relay and the worker now share
+  one image explicitly.
+- **A stale `build/` in the build context does the same thing.** setuptools
+  skips copying sources whose target is newer, so a stale `build/lib`
+  produced an image that lacked recent changes. `build/` and `*.egg-info/`
+  are now excluded by `.dockerignore`.
+
+**Still open**
+- The investigation workflow is a plain function call. Phase 4 replaces it
+  with the LangGraph graph: branching, checkpointed resume, and the
+  human-approval suspension point.
+- Crash recovery, `XAUTOCLAIM` and the dead-letter path are implemented
+  but not yet demonstrated under failure. That is Phase 4's job.
 
 ## Phase 4 — Recovery demonstrated
 
