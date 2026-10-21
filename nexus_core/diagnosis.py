@@ -1,14 +1,18 @@
 """The diagnosis engine.
 
-This is the transitional home of the topological inference, moved here from
-`agent-engine/math_engine.py` so that it lives inside the pure package
-(ADR 0006) and the product image does not have to ship the legacy
-`agent-engine` directory.
+**This is the baseline, not the engine.** It is the topological inference
+this project inherited, moved here from `agent-engine/math_engine.py` so
+that it lives inside the pure package (ADR 0006) and the product image does
+not have to ship the legacy `agent-engine` directory.
+
+Phase 5 replaced the *engine* (`nexus_core/engine.py`) with a real
+probabilistic model. This one was kept deliberately, as the **baseline the
+new engine has to beat**, and it is still what the evaluation compares
+against. It is not used to diagnose production incidents.
 
 **The move was behaviour-preserving, and that is asserted.**
 `tests/test_core_diagnosis.py` runs both implementations over the same
-inputs and requires identical output. Phase 5 then replaces the algorithm
-in place, and the diff shows exactly what changed.
+inputs and requires identical output.
 
 ## Inherited defects, documented rather than quietly fixed
 

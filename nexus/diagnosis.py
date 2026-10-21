@@ -8,10 +8,14 @@ This module is the thin adapter the rest of the system talks to. It
 normalises the shape of the result so that the CLI, the worker and the
 evaluation harness all see the same thing.
 
-**Removal condition:** when `nexus_core.diagnosis` becomes a genuine
-probabilistic model with explicit priors and named likelihood functions
-(Phase 5), this adapter becomes a one-line delegation and the legacy
-`agent-engine` package is deleted.
+The engine itself is `nexus_core.engine` — a genuine probabilistic model
+with explicit priors, a named magnitude model, correlation handling and an
+abstention option (Phase 5). This adapter normalises its result for the
+rest of the system.
+
+The legacy `nexus_core.diagnosis` — the inherited softmax — is retained as
+the **baseline** the new engine is measured against, and
+`agent-engine/` is deleted.
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+
+from nexus_core.engine import Evidence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LEGACY_ENGINE_DIR = REPO_ROOT / "agent-engine"
@@ -79,6 +85,7 @@ def diagnose(
     historical: list[dict[str, Any]] | None = None,
     config_path: Path | None = None,
     topology: dict[str, list[str]] | None = None,
+    signature_metrics: list[str] | None = None,
 ) -> dict[str, Any]:
     """Diagnose one incident.
 
@@ -89,8 +96,13 @@ def diagnose(
     *caller* should pass it, because the service registry in PostgreSQL is
     the source of truth (ADR 0001) and a file would be a second, divergent
     copy of the same graph.
+
+    `signature_metrics` are the metrics that characterise the failure
+    pattern, as identified by retrieval from the knowledge base. They tell
+    the engine which symptom is the diagnostic one, so it can tell a source
+    from a victim that happens to show a similar metric.
     """
-    from nexus_core.diagnosis import infer_root_cause_topological
+    from nexus_core.engine import diagnose as engine_diagnose
 
     if topology is None:
         topology, nodes = topology_from_config(config_path)
@@ -101,18 +113,55 @@ def diagnose(
                 if neighbour not in nodes:
                     nodes.append(neighbour)
 
-    root_cause, confidence, candidates = infer_root_cause_topological(
+    evidence = [
+        Evidence(
+            kind="metric",
+            component=symptom.get("service") or symptom.get("target") or service,
+            source=symptom.get("service") or symptom.get("target") or service,
+            observed_value=symptom.get("value"),
+            baseline_value=symptom.get("baseline"),
+            z=symptom.get("zScore"),
+            payload=symptom,
+        )
+        for symptom in symptoms
+    ]
+    for log_line in logs:
+        component = _component_from_log(log_line) or service
+        evidence.append(Evidence(
+            kind="log", component=component, source="log", detail=log_line,
+            payload={"message": log_line},
+        ))
+
+    verdict = engine_diagnose(
         service=service,
-        anomalies=symptoms,
-        logs=logs,
-        historical_matches=historical or [],
+        evidence=evidence,
         topology=topology,
-        nodes=nodes,
+        signature_metrics=signature_metrics,
     )
+
     return {
-        "rootCause": root_cause,
-        "confidence": confidence,
-        "candidates": candidates,
-        "method": "graph_bayesian_topological_inversion",
-        "engine": "nexus_core.diagnosis",
+        "rootCause": verdict.root_cause,
+        "confidence": verdict.confidence,
+        "candidates": verdict.candidates,
+        "hypothesisSpace": verdict.hypothesis_space,
+        "priors": verdict.priors,
+        "margin": verdict.margin,
+        "abstained": verdict.abstained,
+        "abstainReason": verdict.abstain_reason,
+        "contributions": verdict.contributions,
+        "method": "bayesian_topological",
+        "engine": "nexus_core.engine",
     }
+
+
+def _component_from_log(log_line: str) -> str | None:
+    """The component a log line is about, if it names one.
+
+    The format is `[LEVEL] component: message`, which is what the fixtures
+    emit.
+    """
+    if not log_line or ":" not in log_line:
+        return None
+    head = log_line.split("]", 1)[-1].split(":", 1)[0]
+    candidate = head.strip()
+    return candidate or None

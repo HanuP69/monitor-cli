@@ -1,6 +1,6 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: Phase 4 complete
+> ## ⚠️ Status: Phase 5 complete
 >
 > The baseline this repository inherited was frozen at commit `2f4e871` and
 > audited before any architectural change. **Several of its claims were
@@ -171,7 +171,30 @@ nexus incidents show INC-1042         # the full dossier
 nexus traces <trace-id>               # the request path, as a tree
 nexus worker status                   # queue depth, backlog, dead letters
 nexus evaluate --dataset datasets/benchmark_real_traces.json
+nexus evaluate --dataset synthetic --count 600 --seed 11   # the generated benchmark
 ```
+
+The synthetic benchmark runs three engines over the same held-out
+scenarios and reports the full metric suite, the leakage checks, the
+sensitivity analysis and the retrieval ablation:
+
+```
+$ nexus evaluate --dataset synthetic --count 600 --seed 11
+  PER-ENGINE RESULTS
+    ENGINE                      TOP-1    TOP-3  MACRO F1    BRIER      ECE  ABSTAIN
+    legacy_softmax             94.7%   100.0%     96.2%    0.082    0.022     0.0%
+    rule_based                 88.3%    98.0%     86.6%    0.489    0.434     0.0%
+    bayesian_topological      100.0%   100.0%    100.0%    0.006    0.012     0.3%
+
+  LABEL LEAKAGE
+    metric names:    a memorising lookup over the metric-name signature
+                     scores 26.9% on the held-out half
+    renaming:        with every component renamed to an opaque identifier,
+                     the engine still identifies 99.7% of the causes
+```
+
+The full numbers, and what they do and do not show, are in
+[`docs/plan.md`](docs/plan.md) Phase 5.
 
 The event path runs on its own: the **relay** moves committed events from
 the outbox into Redis Streams, and the **worker** claims a job,
@@ -248,7 +271,7 @@ Every read command accepts `--json`.
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest              # 251 tests, ~15 seconds
+python -m pytest              # 279 tests, ~20 seconds
 python -m pytest -v           # verbose
 ```
 
@@ -276,6 +299,7 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_event_pipeline.py` | The event path: outbox → relay → stream → worker → diagnosis, including idempotency, leases and the fencing token |
 | `tests/test_workflow.py` | The investigation graph: its three branches, its checkpointing, and that a resumed run does not re-collect the evidence |
 | `tests/test_reliability.py` | The recovery mechanisms: `XAUTOCLAIM` reclaiming a dead consumer's job, the idempotency marker, and the fencing token |
+| `tests/test_math_engine.py` | The probabilistic engine: the causal direction, the magnitude model, abstention, the leakage check, and invariance to renaming the components |
 | `tests/test_chaos_scenarios.py` | The chaos scenarios as tests (opt-in: `NEXUS_CHAOS_TESTS=1`) |
 
 A failing `pytest` run blocks a commit.

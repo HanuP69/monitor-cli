@@ -152,12 +152,19 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
         if item.get("kind") == "log"
     ]
 
+    # --- grounding -------------------------------------------------------
+    # Retrieval identifies the FAILURE PATTERN from the symptoms; the
+    # topology identifies the COMPONENT. The retrieved document tells the
+    # engine which symptom is the diagnostic one.
+    signature, retrieved = _ground(state)
+
     try:
         verdict = diagnosis.diagnose(
             service=state["service"],
             symptoms=symptoms,
             logs=logs,
             topology=state.get("topology"),
+            signature_metrics=signature or None,
         )
     except Exception as exc:
         log.exception("the diagnosis engine failed")
@@ -180,6 +187,12 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
         "abstained": False,
         "abstain_reason": None,
     }
+
+    if retrieved:
+        update["notes"] = [
+            f"grounded in '{retrieved.get('title')}' "
+            f"(signature metrics: {', '.join(signature) or 'none'})"
+        ]
 
     # Branch 1: the evidence does not separate the candidates.
     if margin is not None and margin < AMBIGUITY_MARGIN and state.get("round", 1) < MAX_ROUNDS:
@@ -426,3 +439,47 @@ def run(incident: dict[str, Any], settings=None, thread_id: str | None = None) -
 
     final = graph.invoke(initial, config=config)
     return dict(final)
+
+
+# ---------------------------------------------------------------------------
+# Grounding
+# ---------------------------------------------------------------------------
+
+def _ground(state: InvestigationState) -> tuple[list[str], dict[str, Any] | None]:
+    """Ground the diagnosis in the knowledge base.
+
+    The query is the **metric names only**. That is a measured decision:
+    adding the affected component names to the query pulls the retrieval
+    towards documents about those components, which are frequently about the
+    wrong fault, and it roughly halves the fault accuracy.
+
+    The corpus encodes the failure pattern; the topology encodes the
+    component. Asking the corpus a question it is good at, and asking the
+    graph a question it is good at, is what makes the two mechanisms work
+    together.
+    """
+    from . import knowledge
+
+    metrics = sorted({
+        str(item.get("payload", {}).get("metric"))
+        for item in state.get("symptoms", [])
+        if item.get("payload", {}).get("metric")
+    })
+    if not metrics:
+        return [], None
+
+    try:
+        documents = knowledge.search(" ".join(metrics), top_k=5)
+    except Exception as exc:
+        log.warning("knowledge grounding failed: %s", exc)
+        return [], None
+
+    if not documents:
+        return [], None
+
+    best = documents[0]
+    metadata = best.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    return [str(m).lower() for m in (metadata.get("metrics") or [])], best

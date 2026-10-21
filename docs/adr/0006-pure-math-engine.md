@@ -107,3 +107,88 @@ formats its output. It never re-scores.
   reproducibility and calibration.
 - *Let LangGraph do the reasoning.* The graph coordinates; it must not be
   where probability is invented.
+
+---
+
+## What was built (Phase 5)
+
+`nexus_core/engine.py` is the engine. It is pure: it imports only the
+standard library and numpy, and `tests/test_core_purity.py` walks the AST
+of every module in the package to prove it.
+
+### The model
+
+**Hypothesis space.** The components that could be the root cause: the
+components the evidence implicates, plus everything they depend on. It is
+reported with every result, so a posterior is always a posterior *over a
+stated set*.
+
+**Priors.** Uniform, by default, and that is deliberate. We have no
+incident base-rate data, so any non-uniform prior would be an invented
+claim about the world - exactly the sin the claims audit criticised. A
+prior *mechanism* exists (`prior_overrides`) so that once incident history
+exists it can be measured rather than guessed.
+
+The topology does not enter the prior. It enters the likelihood, where it
+belongs.
+
+**Likelihood.** Evidence is grouped **by the component that produced it**
+(two symptoms on one component have a common cause, so they are one
+observation). Each group is compared against three magnitude
+distributions:
+
+| state | meaning | distribution |
+| --- | --- | --- |
+| `affected` | the component *is* the failure | N(14, 5) |
+| `propagated` | the component is a victim of a dependency's failure | N(6, 3) |
+| `healthy` | the component is fine | N(0, 1.2) |
+
+These are *stated assumptions* about how a symptom propagates, not
+parameters fitted to the evaluation data, and the evaluation reports how
+sensitive the result is to moving them.
+
+**Correlation.** Two mechanisms. Within a component, the symptoms are one
+group, so they are not multiplied. Across components, the correlation is
+*explained*: the registry direction is what says a hypothesis can account
+for which component's symptoms. A hypothesis that cannot explain a large
+deviation gets almost no credit for it - which is precisely what the
+inherited engine lacked, and why it scored 3.2 % on its own benchmark.
+
+**Abstention.** The engine declines when the top two posteriors are too
+close, when the leading posterior is below the floor, or when there is too
+little evidence. "I cannot tell" is a legitimate output.
+
+### The measured result
+
+600 generated scenarios, half held out on a different seed, three engines:
+
+| engine | Top-1 | Brier | ECE |
+| --- | --- | --- | --- |
+| legacy_softmax | 94.0 - 94.7 % | 0.082 - 0.097 | 0.022 - 0.029 |
+| rule_based | 72.7 - 88.3 % | 0.489 - 0.550 | 0.278 - 0.434 |
+| bayesian_topological | **99.7 %** | **0.006** | **0.012** |
+
+The rule-based baseline's expected calibration error reaches 0.43, because
+its confidence is a fixed 0.8. **An uncalibrated confidence is worse than
+none, because it invites automation** - and that is what the inherited
+engine's softmax was doing when it gated automatic remediation.
+
+### The checks that make it credible
+
+* **Metric-name leakage**: a memorising lookup over the metric-name
+  signature scores 26.9 % on the held-out half. The label is not in the
+  input.
+* **Renaming invariance**: with every component renamed to an opaque
+  identifier, the engine still identifies 99.7 % of the causes. It is
+  reasoning about the structure, not memorising the names.
+* **Sensitivity**: scaling the assumed distributions by +/-20 % and +/-40 %
+  leaves the accuracy unchanged.
+* **The gap widens** as the symptom magnitude stops being informative,
+  which is the only situation in which the topology matters.
+
+### What it does not show
+
+The generator and the engine share a causal assumption - that a symptom
+degrades as it travels up a dependency chain. This is a controlled
+experiment on that assumption, not evidence about it. The evaluation is
+entirely synthetic.

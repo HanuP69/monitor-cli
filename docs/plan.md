@@ -13,7 +13,7 @@
 | 2 | Telemetry spine | traceparent propagation across every hop, structured logs, `spans`/`log_events`/`metric_samples` populated, baselines survive restart | 2 | ✅ |
 | 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | ✅ |
 | 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | OK |
-| 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | |
+| 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | OK |
 | 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | |
 | 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 | |
 | 8 | Release ready | Clean setup, green tests, honest benchmark report, ADRs, demo script, rewritten README | 2 | |
@@ -280,25 +280,126 @@ must be a **no-op**: one diagnosis, not two.
 - The workflow does not yet *suspend* on approval - it records the state
   and returns. A true suspension point comes with the executor.
 
-## Phase 5 — Math and RAG validated
+## Phase 5 - Math and RAG validated (DONE)
 
-- `nexus_core` extracted as a pure package: no Redis, no Postgres, no
-  LangGraph, no HTTP, no LLM (ADR 0006).
-- Explicit hypothesis space, explicit priors, explicit named likelihood
-  models, noisy-OR combination over a fault→symptom chain for correlated
-  symptoms.
-- Evidence provenance on every item: source, timestamp, observed value,
-  consuming model, log-likelihood contribution.
-- Abstention when the top-two margin or total evidence weight is insufficient.
-- Calibration harness: Brier score, expected calibration error, reliability
-  diagram, abstention quality.
-- Rule-based baseline engine for comparison (required deliverable).
-- Synthetic generator producing labelled scenarios where **the label is not
-  recoverable from the input** — the specific control whose absence made the
-  baseline's 100 % accuracy possible.
-- RAG: pgvector + Postgres full-text hybrid. Corpus expanded so Recall@5 is
-  meaningful. Ablation with/without RAG. Qdrant retained until equivalence
-  is demonstrated.
+**Delivered**
+- **A real probabilistic engine** (`nexus_core/engine.py`), replacing the
+  inherited softmax. It has an explicit hypothesis space, explicit priors,
+  a named likelihood model, correlation handling, and an abstention option.
+  It is pure: no database, no Redis, no HTTP.
+- **The correlation problem, handled explicitly.** Evidence is grouped **by
+  the component that produced it**, because two symptoms on one component
+  have a common cause and multiplying them inflates the evidence. Across
+  components the correlation is *explained* rather than assumed: the
+  registry direction is what says a hypothesis can account for which
+  component's symptoms.
+- **The magnitude model.** A hypothesis that cannot explain a large
+  deviation gets almost no credit for it. This is what the inherited engine
+  lacked entirely, and it is why the inherited engine scored 3.2 % on its
+  own benchmark.
+- **A synthetic generator** (`nexus_core/generator.py`) whose labels are
+  **not recoverable from the input**: the metric names are generic, and
+  identifying the cause requires the topology.
+- **The full metric suite**: Top-1, Top-3, macro F1, Brier score, expected
+  calibration error, a reliability diagram, and abstention quality.
+- **The corpus expanded** from 10 documents to 37, so recall@5 is a
+  measurement rather than an artefact of a ten-document corpus.
+- **Retrieval wired into the diagnosis**, and an ablation that measures
+  what it is worth.
+
+**The comparison** (600 generated scenarios, half of them held out on a
+different generator seed):
+
+| amplification | legacy_softmax | rule_based | bayesian_topological |
+| --- | --- | --- | --- |
+| 0.0 | 94.7 % | 88.3 % | **99.7 %** |
+| 0.3 | 94.3 % | 76.7 % | **99.7 %** |
+| 0.6 | 94.0 % | 72.7 % | **99.7 %** |
+
+| engine | Brier | ECE |
+| --- | --- | --- |
+| legacy_softmax | 0.082 - 0.097 | 0.022 - 0.029 |
+| rule_based | 0.489 - 0.550 | 0.278 - 0.434 |
+| bayesian_topological | **0.006** | **0.012** |
+
+**Amplification** is the fraction of scenarios where a victim's symptom
+looks *worse* than the cause's - which is what queueing and retry storms
+really do. The magnitude heuristic collapses as it rises (88 % -> 73 %);
+the causal model does not move (99.7 % throughout). That gap **is** the
+value of the topology.
+
+**Calibration is where the baseline really loses.** Its fixed 0.8
+confidence gives an expected calibration error of up to 0.43. An
+uncalibrated confidence is worse than none, because it invites automation.
+
+**The checks that make the result credible**
+- *Metric-name leakage*: a memorising lookup over the metric-name signature
+  scores **26.9 %** on the held-out half. The label is not in the input.
+- *Renaming invariance*: with **every component renamed to an opaque
+  identifier**, the engine still identifies **99.7 %** of the causes. It is
+  reasoning about the structure, not memorising the names.
+- *Sensitivity*: scaling the assumed distributions by +/-20 % and +/-40 %
+  leaves the accuracy unchanged.
+
+**Retrieval, and what it is worth**
+
+| metric | value |
+| --- | --- |
+| corpus | 37 documents |
+| recall@5 for the right document | 71.0 % (chance 13.5 %) |
+| recall@5 for the right *fault* | **100 %** |
+| diagnosis without retrieval | 99.7 % |
+| diagnosis with retrieval | **100 %** |
+
+The corpus identifies the *failure pattern*; the topology identifies the
+*component*. Asking each mechanism a question it is good at is what makes
+them work together.
+
+**Lessons recorded**
+- **The signature metric upgrade was initially applied backwards**, and it
+  cost 29 points of accuracy. Promoting a downstream relation to "self"
+  gives the *upstream* hypothesis more credit for the source's symptom.
+  The correct move is the opposite one: the source's own diagnostic
+  symptom is not explained by its dependency.
+- **Naive RAG integration manufactures certainty.** Injecting each
+  retrieved document as evidence attributed to the component the document
+  was about made the diagnosis **20 points worse**: the retrieval returns
+  documents for several components, and every false attribution becomes a
+  false piece of evidence. The correct integration contributes the failure
+  *pattern*, not a component.
+- **The query design was measured, not assumed.** Adding the affected
+  component names to the query roughly halves the fault accuracy
+  (97 % -> 38 %), because it pulls the retrieval towards documents about
+  those components, which are often about the wrong fault. The component
+  names alone score 0 % - the topology document mentions every component,
+  so it always wins.
+- **The generator had to be fixed before the engine could be judged.** It
+  gave the source and the victims the same metrics, so no symptom could
+  distinguish them and the task was solvable by magnitude alone. Faults now
+  have *primary* (diagnostic, at the source) and *secondary* (generic,
+  downstream) metrics.
+- **The first version of the engine ignored the magnitude entirely**, so a
+  component with z=3.1 counted as much as one with z=12.7 - and it lost
+  to the baseline 75.8 % to 91.5 %.
+
+**What this does and does not show**
+
+It shows that the causal model beats a magnitude heuristic on data whose
+labels are not recoverable from the input, and that the gap widens as the
+magnitude stops being informative.
+
+It does **not** show anything about the real world. The generator and the
+engine share a causal assumption - that a symptom degrades as it travels
+up a dependency chain - so this is a controlled experiment on that
+assumption rather than evidence about it. The sensitivity analysis exists
+precisely to show how much of the result depends on the parameterisation.
+
+**Still open**
+- The priors are uniform because there is no incident base-rate data yet.
+  The mechanism for a measured prior exists; the data does not.
+- The evaluation is entirely synthetic. The external RCAEval data still has
+  an unfixed `cases.parquet` dependency and an unrecorded licence
+  (`docs/claims-audit.md` §1.3).
 
 ## Phase 6 — Remediation guarded
 

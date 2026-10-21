@@ -135,17 +135,27 @@ def stress(
 # ---------------------------------------------------------------------------
 
 def evaluate(
-    dataset: Optional[Path] = typer.Option(None, "--dataset", "-d", help="Labelled JSON dataset."),
-    count: int = typer.Option(50, "--count", "-c", help="Records to evaluate (synthetic mode)."),
+    dataset: Optional[Path] = typer.Option(None, "--dataset", "-d", help="Labelled JSON dataset, or 'synthetic'."),
+    count: int = typer.Option(400, "--count", "-c", help="Scenarios to generate for the synthetic benchmark."),
+    seed: int = typer.Option(0, "--seed", help="Generator seed."),
+    amplify: float = typer.Option(0.0, "--amplify", help="Fraction of scenarios where a victim looks worse than the cause."),
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """Evaluate the diagnosis engine against a labelled dataset.
 
-    The dataset's provenance is read from `datasets/MANIFEST.json` and
-    printed. Label leakage is detected and reported before the numbers are
-    shown.
+    `--dataset synthetic` runs the generated benchmark: three engines over
+    the same held-out scenarios, with the calibration metrics, the leakage
+    checks, the sensitivity analysis and the retrieval ablation.
+
+    Any other path is a labelled JSON dataset. Its provenance is read from
+    `datasets/MANIFEST.json` and printed, and label leakage is detected and
+    reported before the numbers are shown.
     """
-    from .. import diagnosis
+    from .. import evaluate as evaluate_mod
+
+    if dataset is not None and str(dataset).lower().startswith("synthetic"):
+        _evaluate_synthetic(count=count, seed=seed, amplify=amplify, as_json=as_json)
+        return
 
     if dataset is None:
         dataset = REPO_ROOT / "datasets" / "benchmark_real_traces.json"
@@ -166,6 +176,8 @@ def evaluate(
         return
 
     def diagnoser(record: dict[str, Any]) -> dict[str, Any]:
+        from .. import diagnosis
+
         return diagnosis.diagnose(
             service=record.get("service", "unknown"),
             symptoms=record.get("symptoms", []),
@@ -195,9 +207,18 @@ def evaluate(
     print(evaluate_mod.render_report(result))
 
 
-# ---------------------------------------------------------------------------
-# replay
-# ---------------------------------------------------------------------------
+def _evaluate_synthetic(count: int, seed: int, amplify: float, as_json: bool) -> None:
+    """The synthetic benchmark."""
+    from .. import bench
+
+    report = bench.run(count=count, seed=seed, amplify_rate=amplify)
+
+    if as_json:
+        render.emit(report.as_dict(), True)
+        return
+
+    print(bench.render(report))
+
 
 def replay(
     file_path: Path = typer.Argument(..., help="Incident JSON file to ingest."),
