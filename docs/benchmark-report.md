@@ -113,12 +113,12 @@ the published benchmark for microservice root cause analysis.
 
 | metric | value |
 |---|---|
-| dataset | RCAEval RE2-OB (Online Boutique, 12 services) |
-| cases evaluated | 83 (of 90; 7 had no detectable anomaly) |
-| Top-1 accuracy | 84.3% |
-| Top-3 accuracy | 88.0% |
-| Abstention rate | 6.0% |
-| Avg confidence | 0.933 |
+| dataset | RCAEval (all three suites, Online Boutique) |
+| cases evaluated | 199 (RE1: 97, RE2: 83, RE3: 19) |
+| Top-1 accuracy | 83.5% / 84.3% / 84.2% |
+| Top-3 accuracy | 89.7% / 88.0% / 94.7% |
+| Abstention rate | 8.2% / 6.0% / 15.8% |
+| Avg confidence | 0.91 / 0.93 / 0.87 |
 
 Per-fault breakdown:
 
