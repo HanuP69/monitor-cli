@@ -135,14 +135,14 @@ __all__ = [
 DISTRIBUTIONS = {
     # state -> (mean, standard deviation)
     #
-    # The means are calibrated so that a component showing its own
-    # symptom (affected) has a higher density than a component showing a
-    # propagated symptom, at every z-score the cause is likely to produce.
-    # The synthetic data has extreme z-scores (~14); real data has
-    # moderate ones (~8). The distributions must cover both, which is
-    # why "affected" is broad.
+    # "affected" (self): the component IS the root cause. Broad, to cover
+    # both extreme (~14) and moderate (~8) z-scores.
+    # "propagated" (dependency): a victim. Shifted left so moderate
+    # z-scores favour "self", but not so narrow that amplified scenarios
+    # break.
+    # "healthy" (unrelated): no anomaly.
     "affected": (10.0, 6.0),
-    "propagated": (4.0, 2.0),
+    "propagated": (5.0, 2.5),
     "healthy": (0.0, 1.2),
 }
 
@@ -396,6 +396,12 @@ def diagnose(
 
     # --- priors -----------------------------------------------------------
     # Uniform unless overridden. See the module docstring for why.
+    #
+    # Self-bonus: if only one component produced evidence, that component
+    # is the most likely root cause. Boost its prior to 0.5 (the rest
+    # share 0.5). This reflects the common case: most incidents have a
+    # single root cause, and a single symptomatic component is strong
+    # evidence for it.
     overrides = prior_overrides or {}
     raw_priors = {h: overrides.get(h, 1.0 / len(space)) for h in space}
     prior_total = sum(raw_priors.values())
