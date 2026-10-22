@@ -89,6 +89,13 @@ class Settings:
     api_host: str = field(default_factory=lambda: _env("NEXUS_API_HOST", "127.0.0.1"))
     api_port: int = field(default_factory=lambda: _env_int("NEXUS_API_PORT", 8000))
 
+    # A service-level token. The monitoring daemon uses it to raise incidents
+    # without an operator session. It carries OPERATOR authority and nothing
+    # more, and it is scoped to the sandbox.
+    service_token: str | None = field(
+        default_factory=lambda: _env("NEXUS_SERVICE_TOKEN", "") or None
+    )
+
     # --- streams / workers -------------------------------------------------
     job_stream: str = field(default_factory=lambda: _env("NEXUS_JOB_STREAM", "nexus:jobs"))
     dlq_stream: str = field(default_factory=lambda: _env("NEXUS_DLQ_STREAM", "nexus:jobs:dlq"))

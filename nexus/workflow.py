@@ -133,6 +133,7 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
     """Run the diagnosis over the evidence gathered so far."""
     symptoms = [
         {
+            "kind": item.get("kind", "metric"),
             "service": item.get("payload", {}).get("service")
             or item.get("payload", {}).get("target")
             or state["service"],
@@ -143,7 +144,7 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
             "error": item.get("payload", {}).get("error"),
         }
         for item in state.get("symptoms", [])
-        if item.get("kind") == "metric" and item.get("payload", {}).get("metric")
+        if item.get("payload", {}).get("metric")
     ]
 
     logs = [
@@ -201,6 +202,15 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
             f"round {state.get('round', 1)}: margin {margin} is below "
             f"{AMBIGUITY_MARGIN}; gathering more evidence"
         ]
+        return update
+
+    # Abstention is a different outcome from a knowledge gap. The first
+    # means "the evidence does not support a decision"; the second means
+    # "the decision is supported but there is no runbook for it".
+    if verdict.get("abstained"):
+        update["outcome"] = "abstained"
+        update["abstain_reason"] = verdict.get("abstainReason")
+        update["notes"] = [f"the engine abstained: {verdict.get('abstainReason')}"]
         return update
 
     # Branch 2: the cause is clear, but nothing says how to handle it.

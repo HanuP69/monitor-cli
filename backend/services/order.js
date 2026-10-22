@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { serverMiddleware, tracedFetch } from './otel.js';
-import { registerAdminRoutes } from './admin.js';
+import { registerAdminRoutes, faultDelay, shouldCrash } from './admin.js';
 import { publishMetric, publishSystemEvent, publishError } from './telemetry.js';
 
 const app = express();
@@ -49,6 +49,9 @@ app.get('/metrics', (req, res) => {
 });
 
 app.post('/orders', async (req, res) => {
+  const delay = faultDelay();
+  if (delay > 0) { await new Promise((r) => setTimeout(r, delay)); }
+  if (shouldCrash()) { process.exit(1); }
   const start = Date.now();
   stats.requests += 1;
 

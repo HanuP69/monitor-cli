@@ -1,6 +1,6 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: Phase 6 complete
+> ## ⚠️ Status: Phase 7 complete
 >
 > The baseline this repository inherited was frozen at commit `2f4e871` and
 > audited before any architectural change. **Several of its claims were
@@ -286,7 +286,7 @@ Every read command accepts `--json`.
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest              # 296 tests, ~25 seconds
+python -m pytest              # 308 tests, ~30 seconds
 python -m pytest -v           # verbose
 ```
 
@@ -316,6 +316,7 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_reliability.py` | The recovery mechanisms: `XAUTOCLAIM` reclaiming a dead consumer's job, the idempotency marker, and the fencing token |
 | `tests/test_math_engine.py` | The probabilistic engine: the causal direction, the magnitude model, abstention, the leakage check, and invariance to renaming the components |
 | `tests/test_remediation.py` | The safety boundary: a finite catalogue, the sandbox scope, role-based approval, at-most-once execution, and an append-only audit trail |
+| `tests/test_fault_catalogue.py` | The fault catalogue: its shape, its coverage, and that every scenario can be asserted |
 | `tests/test_chaos_scenarios.py` | The chaos scenarios as tests (opt-in: `NEXUS_CHAOS_TESTS=1`) |
 
 A failing `pytest` run blocks a commit.

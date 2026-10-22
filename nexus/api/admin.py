@@ -90,6 +90,16 @@ SERVICE_ENDPOINTS = {
     "postgres": ("postgres", 5432, None),
 }
 
+# The published address, which is what a tool running on the host uses.
+SERVICE_PUBLIC_ENDPOINTS = {
+    "gateway": ("127.0.0.1", 8080),
+    "order-service": ("127.0.0.1", 3001),
+    "payment-service": ("127.0.0.1", 3002),
+    "inventory-service": ("127.0.0.1", 3003),
+    "redis": ("127.0.0.1", 6380),
+    "postgres": ("127.0.0.1", 5434),
+}
+
 
 @router.post("/admin/seed")
 def seed() -> dict[str, Any]:
@@ -101,8 +111,9 @@ def seed() -> dict[str, Any]:
                 """
                 INSERT INTO services
                     (id, name, type, status, dependencies, container, version,
-                     previous_version, host, port, metrics_path, last_health_check)
-                VALUES (%s, %s, %s, 'HEALTHY', %s, %s, %s, %s, %s, %s, %s, now())
+                     previous_version, host, port, public_host, public_port,
+                     metrics_path, last_health_check)
+                VALUES (%s, %s, %s, 'HEALTHY', %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
                 ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     type = EXCLUDED.type,
@@ -112,6 +123,8 @@ def seed() -> dict[str, Any]:
                     previous_version = COALESCE(EXCLUDED.previous_version, services.previous_version),
                     host = EXCLUDED.host,
                     port = EXCLUDED.port,
+                    public_host = EXCLUDED.public_host,
+                    public_port = EXCLUDED.public_port,
                     metrics_path = EXCLUDED.metrics_path,
                     updated_at = now()
                 """,
@@ -123,8 +136,15 @@ def seed() -> dict[str, Any]:
                     service.get("container"),
                     SERVICE_VERSIONS.get(service["id"], (None, None))[0],
                     SERVICE_VERSIONS.get(service["id"], (None, None))[1],
+                    # In-network address: used by the executor, the verifier
+                    # and the monitor, which all run inside the compose
+                    # network.
                     SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[0],
                     SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[1],
+                    # Published address: used by the fault injector and the
+                    # operator's CLI, which run on the host.
+                    SERVICE_PUBLIC_ENDPOINTS.get(service["id"], ("127.0.0.1", None))[0],
+                    SERVICE_PUBLIC_ENDPOINTS.get(service["id"], ("127.0.0.1", None))[1],
                     SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[2],
                 ),
             )

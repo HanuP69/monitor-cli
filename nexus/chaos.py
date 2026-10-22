@@ -54,12 +54,18 @@ def _compose(*args: str) -> subprocess.CompletedProcess:
 
 
 def _new_incident(service: str = "payment-service", **kwargs) -> str:
-    """Create an incident through the API, with a unique fingerprint."""
+    """Create an incident through the API, with a unique fingerprint.
+
+    The chaos scenarios run on the host, where there is no operator session,
+    so the service token is used instead.
+    """
     from .cli.client import NexusClient, NexusError
+    from .config import get_settings
 
     incident_id = f"INC-CHAOS-{uuid.uuid4().hex[:8]}"
+    token = get_settings().service_token
     try:
-        with NexusClient() as client:
+        with NexusClient(session_id=token) as client:
             client.create_incident(
                 id=incident_id,
                 service=service,

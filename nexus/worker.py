@@ -502,15 +502,35 @@ class InvestigationWorker:
         while self.max_ticks is None or ticks < self.max_ticks:
             ticks += 1
 
+            # The group must exist before every read. Redis can be
+            # restarted (the outage scenario does exactly that), and when it
+            # comes back the stream and the group are gone. Recreating the
+            # group is safe: it starts reading from the beginning, and the
+            # processed-events table makes the re-read a no-op.
+            try:
+                self.ensure_group()
+            except Exception as exc:
+                log.warning("could not ensure the consumer group: %s", exc)
+                time.sleep(1.0)
+                continue
+
             # Recovery first: a dead worker's message is older than any new
             # one, and the incident has been waiting longest.
-            messages = self.reclaim_stale()
+            try:
+                messages = self.reclaim_stale()
+            except Exception as exc:
+                log.warning("reclaim failed: %s", exc)
+                messages = []
 
             if not messages:
-                messages = bus.read_new(
-                    self.stream, self.group, self.name,
-                    count=10, block_ms=self.block_ms, settings=self.settings,
-                )
+                try:
+                    messages = bus.read_new(
+                        self.stream, self.group, self.name,
+                        count=10, block_ms=self.block_ms, settings=self.settings,
+                    )
+                except Exception as exc:
+                    log.warning("read failed: %s", exc)
+                    messages = []
 
             if not messages:
                 continue

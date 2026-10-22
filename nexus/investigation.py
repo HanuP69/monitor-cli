@@ -63,6 +63,7 @@ class EvidenceItem:
     kind: str
     source: str
     observed_at: datetime
+    component: str = ""
     payload: dict[str, Any] = field(default_factory=dict)
     observed_value: float | None = None
     baseline_value: float | None = None
@@ -133,6 +134,7 @@ def collect_symptom_evidence(conn, incident_id: str) -> list[EvidenceItem]:
                 payload = {"raw": payload}
         items.append(EvidenceItem(
             kind=row["kind"],
+            component=str(payload.get("service") or row["source"].removeprefix("symptom:")),
             source=row["source"],
             observed_at=_as_datetime(row["observed_at"]),
             observed_value=float(row["observed_value"]) if row["observed_value"] is not None else None,
@@ -162,6 +164,7 @@ def collect_topology_evidence(conn, service: str) -> list[EvidenceItem]:
     now = datetime.now(timezone.utc)
     items = [EvidenceItem(
         kind="dependency",
+        component=row["id"],
         source=f"registry:{row['id']}",
         observed_at=now,
         payload={
@@ -183,6 +186,7 @@ def collect_topology_evidence(conn, service: str) -> list[EvidenceItem]:
             continue
         items.append(EvidenceItem(
             kind="dependency",
+            component=dep["id"],
             source=f"registry:{dep['id']}",
             observed_at=now,
             payload={

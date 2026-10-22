@@ -690,6 +690,157 @@ def _render_chaos_report(report: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# fault catalogue
+# ---------------------------------------------------------------------------
+
+def chaos_catalog(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
+    """List the fault catalogue with its expected outcomes."""
+    from .. import faults
+
+    scenarios = faults.load_catalogue()
+    if as_json:
+        render.emit([s.as_dict() for s in scenarios], True)
+        return
+
+    render.banner(f"NEXUS // FAULT CATALOGUE ({len(scenarios)} SCENARIOS)")
+    rows = []
+    for scenario in scenarios:
+        rows.append([
+            scenario.id,
+            scenario.layer,
+            scenario.expected_root_cause or "-",
+            ", ".join(scenario.not_root_cause) or "-",
+        ])
+    render.table(["SCENARIO", "LAYER", "EXPECTED CAUSE", "MUST NOT BLAME"], rows)
+
+
+def chaos_inject(
+    scenario_id: str = typer.Argument(..., help="Scenario id from the catalogue."),
+    revert: bool = typer.Option(False, "--revert", help="Undo the fault instead of injecting it."),
+) -> None:
+    """Inject a fault from the catalogue, or undo one."""
+    from .. import faults
+
+    try:
+        scenario = faults.get_scenario(scenario_id)
+    except KeyError as exc:
+        render.fail(str(exc))
+        return
+
+    if revert:
+        outcome = faults.revert(scenario)
+        render.banner(f"NEXUS // REVERTING {scenario.id}")
+    else:
+        outcome = faults.inject(scenario)
+        render.banner(f"NEXUS // INJECTING {scenario.id}", scenario.description.strip())
+
+    render.note(f"OK: {outcome.get('ok')}")
+    render.note(f"DETAIL: {json.dumps(outcome, default=str)[:400]}")
+    if not outcome.get("ok"):
+        raise SystemExit(1)
+
+
+def chaos_test(
+    scenario: Optional[str] = typer.Option(None, "--scenario", help="Scenario id."),
+    suite: Optional[str] = typer.Option(None, "--suite", help="Run a whole suite."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Inject a failure and report what the system did about it.
+
+    These are demonstrations, not assertions: each scenario injects a
+    failure and then measures the outcome against the scenario's
+    machine-checkable assertions.
+    """
+    from .. import faults
+
+    if suite:
+        reports = faults.run_suite()
+        if as_json:
+            render.emit(reports, True)
+            return
+        for report in reports:
+            _render_chaos_report(report)
+        passed = sum(1 for r in reports if r.get("passed"))
+        render.banner(f"NEXUS // FAULT SUITE", f"{passed}/{len(reports)} scenario(s) passed")
+        return
+
+    if not scenario:
+        render.fail("specify a scenario with --scenario, or a suite with --suite")
+        return
+
+    try:
+        target = faults.get_scenario(scenario)
+    except KeyError as exc:
+        render.fail(str(exc))
+        return
+
+    report = faults.run(target)
+    if as_json:
+        render.emit(report, True)
+        return
+    _render_chaos_report(report)
+
+
+def _render_chaos_report(report: dict[str, Any]) -> None:
+    render.banner(f"NEXUS // FAULT: {report.get('scenario', 'unknown')}",
+                  report.get("injected", ""))
+    if report.get("error"):
+        render.note(f"[ERROR] {report['error']}")
+        return
+
+    incident = report.get("incident") or {}
+    if incident:
+        render.note(f"INCIDENT:       {incident.get('id')} ({incident.get('status')})")
+    render.note(f"EXPECTED CAUSE: {report.get('expected_root_cause')}")
+
+    for check in report.get("checks") or []:
+        mark = "PASS" if check["passed"] else "FAIL"
+        render.note(f"  [{mark}] {check['assertion']}  expected={check['expected']} "
+                    f"actual={check['actual']}")
+
+    verdict = "PASSED" if report.get("passed") else "FAILED"
+    render.note("")
+    render.note(f"  RESULT: {verdict}  ({report.get('duration_seconds', '?')}s)")
+
+
+# ---------------------------------------------------------------------------
+# benchmark
+# ---------------------------------------------------------------------------
+
+def benchmark_reliability(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
+    """Measure the reliability properties of the running system."""
+    from .. import benchmark
+
+    report = benchmark.reliability()
+    if as_json:
+        render.emit(report.as_dict(), True)
+        return
+    print(benchmark.render_reliability(report))
+
+
+def benchmark_load(
+    workers: str = typer.Option("1,2,4", "--workers", help="Worker counts to compare."),
+    duration: float = typer.Option(30.0, "--duration", help="Seconds of load per worker count."),
+    concurrency: int = typer.Option(8, "--concurrency", help="Concurrent request drivers."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Compare one worker against two and four.
+
+    The point is not to show that more workers are faster. It is to show
+    what actually happens, including the case where a shared resource makes
+    the extra workers useless.
+    """
+    from .. import benchmark
+
+    counts = [int(part) for part in workers.split(",") if part.strip().isdigit()]
+    results = benchmark.load(counts, duration=duration, concurrency=concurrency)
+    if as_json:
+        render.emit([r.as_dict() for r in results], True)
+        return
+    print(benchmark.render_load(results))
+
+
+# ---------------------------------------------------------------------------
 # knowledge
 # ---------------------------------------------------------------------------
 

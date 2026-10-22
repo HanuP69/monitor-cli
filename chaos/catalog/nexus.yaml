@@ -1,0 +1,428 @@
+# NEXUS fault catalogue (ADR 0009).
+#
+# Every scenario declares three things:
+#
+#   inject    how the fault is introduced
+#   revert    how it is undone
+#   ground_truth  what should be true afterwards — including what must NOT
+#                 be blamed
+#
+# The `assertions` block is machine-checkable. A scenario that cannot be
+# asserted is not a scenario, it is a hope.
+#
+# The `not_root_cause` field is the important one: it encodes the
+# distinction between the symptom and the cause. A 502 at the edge is a
+# symptom; the exhausted pool behind it is the cause.
+#
+# Ground truth is used ONLY to score the result. It is never visible to
+# the diagnosis path.
+
+- id: nginx-upstream-timeout
+  layer: edge
+  description: >
+    The edge is asked to serve a request while its upstream is deliberately
+    slow. The edge returns 504; the upstream was never the problem.
+  inject:
+    kind: app_fault
+    target: order-service
+    mode: slow
+    delay_ms: 4000
+  revert:
+    kind: app_fault
+    target: order-service
+    mode: normal
+  ground_truth:
+    root_cause: order-service
+    affected_component: order-service
+    expected_symptoms:
+      - {metric: latency_ms, direction: up}
+      - {metric: error_rate, direction: up}
+    expected_propagation_path: [order-service, gateway]
+    not_root_cause: [gateway, nginx]
+  assertions:
+    - diagnosis.top1: order-service
+    - diagnosis.excludes: [gateway, nginx]
+
+- id: nginx-bad-upstream
+  layer: edge
+  description: The edge is pointed at an upstream that does not exist.
+  inject:
+    kind: container
+    target: order-service
+    action: stop
+  revert:
+    kind: container
+    target: order-service
+    action: start
+  ground_truth:
+    root_cause: order-service
+    affected_component: order-service
+    expected_symptoms:
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [order-service, gateway]
+    not_root_cause: [gateway, nginx]
+  assertions:
+    - diagnosis.top1: order-service
+    - diagnosis.excludes: [gateway, nginx]
+
+- id: nginx-connection-limit
+  layer: edge
+  description: >
+    The edge's worker is saturated, so requests queue at the edge. The
+    upstream is healthy throughout.
+  inject:
+    kind: container
+    target: nginx
+    action: pause
+  revert:
+    kind: container
+    target: nginx
+    action: unpause
+  ground_truth:
+    root_cause: gateway
+    affected_component: gateway
+    expected_symptoms:
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [gateway]
+    not_root_cause: [order-service, redis, postgres]
+  assertions:
+    - diagnosis.top1: gateway
+
+- id: payment-service-crash
+  layer: application
+  description: The payment service is killed by an unhandled exception.
+  inject:
+    kind: container
+    target: payment-service
+    action: stop
+  revert:
+    kind: container
+    target: payment-service
+    action: start
+  ground_truth:
+    root_cause: payment-service
+    affected_component: payment-service
+    expected_symptoms:
+      - {metric: error_rate, direction: up}
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [payment-service, order-service, gateway]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: payment-service
+    - diagnosis.excludes: [redis, postgres, gateway]
+
+- id: order-service-slow-endpoint
+  layer: application
+  description: The order service becomes slow on every request.
+  inject:
+    kind: app_fault
+    target: order-service
+    mode: slow
+    delay_ms: 2500
+  revert:
+    kind: app_fault
+    target: order-service
+    mode: normal
+  ground_truth:
+    root_cause: order-service
+    affected_component: order-service
+    expected_symptoms:
+      - {metric: latency_ms, direction: up}
+    expected_propagation_path: [order-service, gateway]
+    not_root_cause: [redis, postgres]
+  assertions:
+    - diagnosis.top1: order-service
+
+- id: memory-leak
+  layer: application
+  description: >
+    The payment service retains memory on every request. The symptom is
+    seen at the edge; the cause is inside the service.
+  inject:
+    kind: app_fault
+    target: payment-service
+    mode: leak
+    bytes: 33554432
+  revert:
+    kind: container
+    target: payment-service
+    action: restart
+  ground_truth:
+    root_cause: payment-service
+    affected_component: payment-service
+    expected_symptoms:
+      - {metric: memory_mb, direction: up}
+    expected_propagation_path: [payment-service, order-service]
+    not_root_cause: [gateway, redis]
+  assertions:
+    - diagnosis.top1: payment-service
+    - diagnosis.excludes: [gateway, redis]
+
+- id: db-slow-query
+  layer: database
+  description: >
+    A single request triggers an unbounded query. The pool saturates and
+    the callers time out — which is the shape of the propagation the whole
+    project is built to explain.
+  inject:
+    kind: app_fault
+    target: inventory-service
+    mode: slow
+    delay_ms: 5000
+  revert:
+    kind: app_fault
+    target: inventory-service
+    mode: normal
+  ground_truth:
+    root_cause: inventory-service
+    affected_component: inventory-service
+    trigger_request:
+      match: {path: /orders, body_contains: sku_a}
+    expected_symptoms:
+      - {metric: latency_ms, direction: up}
+      - {metric: error_rate, direction: up}
+    expected_propagation_path: [inventory-service, order-service, gateway]
+    not_root_cause: [redis, gateway, payment-service]
+  assertions:
+    - diagnosis.top1: inventory-service
+    - diagnosis.excludes: [redis, gateway, payment-service]
+
+- id: db-connection-exhaustion
+  layer: database
+  description: The database refuses connections.
+  inject:
+    kind: container
+    target: postgres
+    action: pause
+  revert:
+    kind: container
+    target: postgres
+    action: unpause
+  ground_truth:
+    root_cause: postgres
+    affected_component: postgres
+    expected_symptoms:
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [postgres, inventory-service, order-service, gateway]
+    not_root_cause: [redis, gateway]
+  assertions:
+    - diagnosis.top1: postgres
+    - diagnosis.excludes: [redis, gateway]
+
+- id: db-lock-contention
+  layer: database
+  description: The inventory service serialises its work behind a lock.
+  inject:
+    kind: app_fault
+    target: inventory-service
+    mode: slow
+    delay_ms: 3500
+  revert:
+    kind: app_fault
+    target: inventory-service
+    mode: normal
+  ground_truth:
+    root_cause: inventory-service
+    affected_component: inventory-service
+    expected_symptoms:
+      - {metric: latency_ms, direction: up}
+    expected_propagation_path: [inventory-service, order-service]
+    not_root_cause: [postgres, redis, gateway]
+  assertions:
+    - diagnosis.top1: inventory-service
+    - diagnosis.excludes: [postgres, redis, gateway]
+
+- id: redis-outage
+  layer: cache
+  description: The cache and lock cluster is unavailable.
+  inject:
+    kind: container
+    target: redis
+    action: stop
+  revert:
+    kind: container
+    target: redis
+    action: start
+  ground_truth:
+    root_cause: redis
+    affected_component: redis
+    expected_symptoms:
+      - {metric: error_rate, direction: up}
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [redis, payment-service, order-service, gateway]
+    not_root_cause: [postgres, gateway]
+  assertions:
+    - diagnosis.top1: redis
+    - diagnosis.excludes: [postgres, gateway]
+
+- id: redis-latency
+  layer: cache
+  description: The cache answers, but far too slowly.
+  inject:
+    kind: app_fault
+    target: payment-service
+    mode: slow
+    delay_ms: 2000
+  revert:
+    kind: app_fault
+    target: payment-service
+    mode: normal
+  ground_truth:
+    root_cause: payment-service
+    affected_component: payment-service
+    expected_symptoms:
+      - {metric: redis_latency_ms, direction: up}
+      - {metric: latency_ms, direction: up}
+    expected_propagation_path: [payment-service, order-service]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: payment-service
+    - diagnosis.excludes: [redis, postgres, gateway]
+
+- id: queue-backlog
+  layer: queue
+  description: >
+    The job stream stops being drained, so the backlog grows. This is a NEXUS
+    internal failure, not a workload failure.
+  inject:
+    kind: container
+    target: worker
+    action: stop
+  revert:
+    kind: container
+    target: worker
+    action: start
+  ground_truth:
+    root_cause: nexus-worker
+    affected_component: nexus-worker
+    expected_symptoms:
+      - {metric: queue_lag, direction: up}
+    expected_propagation_path: [nexus-worker]
+    not_root_cause: [postgres, redis, gateway]
+  assertions:
+    - incident.created: true
+    - reliability.no_lost_jobs: true
+
+- id: container-oom-kill
+  layer: infrastructure
+  description: The container is killed outright.
+  inject:
+    kind: container
+    target: order-service
+    action: kill
+  revert:
+    kind: container
+    target: order-service
+    action: start
+  ground_truth:
+    root_cause: order-service
+    affected_component: order-service
+    expected_symptoms:
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [order-service, gateway]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: order-service
+    - diagnosis.excludes: [redis, postgres, gateway]
+
+- id: network-delay
+  layer: network
+  description: The edge cannot reach its upstream.
+  inject:
+    kind: container
+    target: order-service
+    action: disconnect
+  revert:
+    kind: container
+    target: order-service
+    action: connect
+  ground_truth:
+    root_cause: order-service
+    affected_component: order-service
+    expected_symptoms:
+      - {metric: probe_reachable, direction: down}
+    expected_propagation_path: [order-service, gateway]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: order-service
+    - diagnosis.excludes: [redis, postgres, gateway]
+
+- id: bad-deployment
+  layer: infrastructure
+  description: A known-bad version of the inventory service is deployed.
+  inject:
+    kind: container
+    target: inventory-service
+    action: stop
+  revert:
+    kind: container
+    target: inventory-service
+    action: start
+  ground_truth:
+    root_cause: inventory-service
+    affected_component: inventory-service
+    expected_symptoms:
+      - {metric: probe_reachable, direction: down}
+      - {metric: error_rate, direction: up}
+    expected_propagation_path: [inventory-service, order-service, gateway]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: inventory-service
+    - diagnosis.excludes: [redis, postgres, gateway]
+
+- id: request-triggered-failure
+  layer: application
+  description: >
+    One specific request triggers a pathological path. The trigger is
+    known, and the trace is expected to show it.
+  inject:
+    kind: http_request
+    target: order-service
+    method: POST
+    path: /orders
+    body: {amount: 120, items: [sku_slow]}
+    repeat: 1
+  revert:
+    kind: app_fault
+    target: inventory-service
+    mode: normal
+  ground_truth:
+    root_cause: inventory-service
+    affected_component: inventory-service
+    trigger_request:
+      match: {path: /orders, body_contains: sku_slow}
+    expected_symptoms:
+      - {metric: latency_ms, direction: up}
+    expected_propagation_path: [inventory-service, order-service, gateway]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: inventory-service
+    - attribution.trigger_matched: true
+
+- id: compound-db-and-worker
+  layer: compound
+  description: >
+    Two independent failures at once: the database is stalled *and* the
+    worker is down. The engine must not attribute every symptom to one
+    cause.
+  inject:
+    kind: multi
+    steps:
+      - {kind: app_fault, target: inventory-service, mode: slow, delay_ms: 4000}
+      - {kind: container, target: worker, action: stop}
+  revert:
+    kind: multi
+    steps:
+      - {kind: app_fault, target: inventory-service, mode: normal}
+      - {kind: container, target: worker, action: start}
+  ground_truth:
+    root_cause: inventory-service
+    affected_component: inventory-service
+    expected_symptoms:
+      - {metric: latency_ms, direction: up}
+    expected_propagation_path: [inventory-service, order-service, gateway]
+    not_root_cause: [redis, postgres, gateway]
+  assertions:
+    - diagnosis.top1: inventory-service
+    - diagnosis.excludes: [redis, postgres, gateway]
+    - reliability.no_lost_jobs: true

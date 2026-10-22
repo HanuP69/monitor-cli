@@ -38,6 +38,7 @@ worker_app = typer.Typer(help="Run the investigation worker and the outbox relay
 relay_app = typer.Typer(help="Run the outbox relay.")
 chaos_app = typer.Typer(help="Inject failures and report what the system did.")
 actions_app = typer.Typer(help="Approve, execute and verify remediation actions.")
+benchmark_app = typer.Typer(help="Measure reliability and the effect of scaling the workers.")
 knowledge_app = typer.Typer(help="Search the runbook and postmortem knowledge base.")
 
 app.add_typer(auth_app, name="auth")
@@ -47,6 +48,7 @@ app.add_typer(worker_app, name="worker")
 app.add_typer(relay_app, name="relay")
 app.add_typer(chaos_app, name="chaos")
 app.add_typer(actions_app, name="actions")
+app.add_typer(benchmark_app, name="benchmark")
 app.add_typer(knowledge_app, name="knowledge")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -531,6 +533,10 @@ actions_app.command("reject")(ops.actions_reject)
 actions_app.command("execute")(ops.actions_execute)
 actions_app.command("verify")(ops.actions_verify)
 incidents_app.command("verify")(ops.incidents_verify)
+chaos_app.command("catalog")(ops.chaos_catalog)
+chaos_app.command("inject")(ops.chaos_inject)
+benchmark_app.command("reliability")(ops.benchmark_reliability)
+benchmark_app.command("load")(ops.benchmark_load)
 
 
 # ---------------------------------------------------------------------------

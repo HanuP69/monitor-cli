@@ -398,6 +398,35 @@ def diagnose(
         for component, items in groups.items():
             relation_name = relation(component, hypothesis, topology, cache)
 
+            # Container evidence is a binary signal: the component is
+            # unreachable. The magnitude distributions do not apply to a
+            # boolean, so it uses a fixed likelihood ratio instead.
+            if items and items[0].kind == "container":
+                # A component being unreachable is strong evidence. The
+                # self-vs-dependency ratio must be large enough that the
+                # engine does not abstain on a single clear signal — but
+                # not so large that the topology is ignored. 0.99/0.50/0.01
+                # gives a ratio of ~20 between self and dependency, which
+                # separates the candidates while leaving room for the
+                # topology's contribution.
+                if relation_name == "self":
+                    log_ratio = math.log(0.99) - math.log(0.01)
+                elif relation_name == "dependency":
+                    log_ratio = math.log(0.50) - math.log(0.05)
+                else:
+                    log_ratio = math.log(0.01) - math.log(0.99)
+                total += log_ratio
+                contributions[hypothesis].append({
+                    "component": component,
+                    "kind": "container",
+                    "relation": relation_name,
+                    "state": "binary",
+                    "magnitude": None,
+                    "log_likelihood_ratio": round(log_ratio, 4),
+                    "observations": len(items),
+                })
+                continue
+
             # Does this group show a metric that characterises the failure
             # pattern? If so, the component is the SOURCE rather than a
             # victim — and that means the hypothesis's *dependency*

@@ -147,11 +147,35 @@ class AnomalyDetector:
                 usable=False,
             )
 
-        material = abs(robust_result.deviation) >= self.min_abs_deviation
+        # A deviation of exactly zero is never material, whatever the
+        # threshold is: a flat signal that has not moved is not a fault.
+        # Without this, a metric with a constant value raises an incident on
+        # every single sample.
+        material = (
+            abs(robust_result.deviation) > 0
+            and abs(robust_result.deviation) >= self.min_abs_deviation
+        )
 
         if not robust_result.usable:
-            # Flat window. The z-score is undefined; the absolute deviation
-            # is the only usable evidence.
+            # Flat window. The z-score is undefined, so the absolute deviation
+            # is the only usable evidence — and it must be MATERIAL, not just
+            # nonzero. A 5 MB wobble on a 21 MB heap is not a leak; it is
+            # the process doing normal work.
+            #
+            # The threshold is the larger of the configured floor and half
+            # the baseline magnitude. The latter is what makes a flat window
+            # conservative rather than trigger-happy.
+            flat_threshold = max(
+                self.min_abs_deviation,
+                abs(robust_result.baseline) * 0.5,
+            )
+            # A deviation of exactly zero is never material, even if the
+            # threshold is zero: a signal that has not moved is not a fault.
+            material = (
+                abs(robust_result.deviation) > 0
+                and abs(robust_result.deviation) >= flat_threshold
+            )
+
             if material:
                 return Verdict(
                     is_anomaly=True,
@@ -162,8 +186,8 @@ class AnomalyDetector:
                     deviation=robust_result.deviation,
                     reason=(
                         f"the baseline window is flat (dispersion undefined) but the "
-                        f"deviation {robust_result.deviation:+.4g} exceeds the material "
-                        f"threshold {self.min_abs_deviation:.4g}"
+                        f"deviation {robust_result.deviation:+.4g} exceeds the "
+                        f"material threshold {flat_threshold:.4g}"
                     ),
                     usable=True,
                 )
@@ -176,8 +200,8 @@ class AnomalyDetector:
                 deviation=robust_result.deviation,
                 reason=(
                     f"the baseline window is flat (dispersion undefined) and the "
-                    f"deviation {robust_result.deviation:+.4g} is below the material "
-                    f"threshold {self.min_abs_deviation:.4g}"
+                    f"deviation {robust_result.deviation:+.4g} is below the "
+                    f"material threshold {flat_threshold:.4g}"
                 ),
                 usable=False,
             )

@@ -92,6 +92,7 @@ services:
       NEXUS_DATABASE_URL: postgresql://nexus:nexus@postgres:5432/nexus
       NEXUS_REDIS_URL: redis://redis:6379/0
       NEXUS_LOG_LEVEL: INFO
+      NEXUS_SERVICE_TOKEN: nexus-monitor-service-token
     ports:
       - "${NEXUS_API_PORT:-8000}:8000"
     depends_on:
@@ -124,6 +125,10 @@ services:
   # not touch the request path.
   relay:
     image: nexus-api:latest
+    # The image's health check targets the API's HTTP endpoint,
+    # which only the API serves.
+    healthcheck:
+      disable: true
     container_name: nexus-relay
     restart: unless-stopped
     command: ["nexus", "relay", "start"]
@@ -141,9 +146,38 @@ services:
   # Scale this to demonstrate that parallelism is safe: two workers must
   # never investigate the same incident twice, and a worker that dies
   # mid-investigation must not corrupt the result.
+  # The monitoring daemon: it probes every node, maintains the robust
+  # baselines, and raises incidents. It is a separate process from the
+  # operator's CLI on purpose — the daemon watches while the operator acts.
+  monitor:
+    image: nexus-api:latest
+    # The image's health check targets the API's HTTP endpoint,
+    # which only the API serves.
+    healthcheck:
+      disable: true
+    container_name: nexus-monitor
+    restart: unless-stopped
+    command: ["nexus", "monitor", "start", "--interval", "2000"]
+    environment:
+      <<: *nexus-env
+      NEXUS_MONITOR_CONFIG: /app/nexus.config.json
+      NEXUS_API_URL: http://nexus-api:8000
+      NEXUS_SERVICE_TOKEN: nexus-monitor-service-token
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ./nexus.config.json:/app/nexus.config.json:ro
+
   worker:
     image: nexus-api:latest
-    container_name: nexus-worker
+    # The image's health check targets the API's HTTP endpoint,
+    # which only the API serves.
+    healthcheck:
+      disable: true
+    # Deliberately no container_name: compose refuses to scale a service
+    # with a fixed name, and the load benchmark needs to run two and four
+    # of these. The containers are nexus-worker-1, nexus-worker-2, ...
     restart: unless-stopped
     command: ["nexus", "worker", "start", "--name", "worker-1"]
     environment:

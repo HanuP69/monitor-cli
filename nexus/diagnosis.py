@@ -115,7 +115,7 @@ def diagnose(
 
     evidence = [
         Evidence(
-            kind="metric",
+            kind=symptom.get("kind", "metric"),
             component=symptom.get("service") or symptom.get("target") or service,
             source=symptom.get("service") or symptom.get("target") or service,
             observed_value=symptom.get("value"),

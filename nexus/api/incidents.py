@@ -240,16 +240,20 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
             )
 
             for symptom in payload.symptoms:
+                kind = symptom.get("kind") or "metric"
+                if kind not in EVIDENCE_BUCKETS:
+                    kind = "metric"
                 db.execute(
                     conn,
                     """
                     INSERT INTO evidence
                         (incident_id, kind, source, observed_at, observed_value,
                          baseline_value, payload)
-                    VALUES (%s, 'metric', %s, now(), %s, %s, %s)
+                    VALUES (%s, %s, %s, now(), %s, %s, %s)
                     """,
                     (
                         payload.id,
+                        kind,
                         # The `symptom:` prefix distinguishes the symptoms that
                         # were recorded when the incident was raised from the
                         # evidence an investigation gathers later. Without it

@@ -50,7 +50,29 @@ from .config import get_settings
 
 log = logging.getLogger(__name__)
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "nexus.config.json"
+def _default_config_path() -> Path:
+    """Where the topology manifest is.
+
+    The monitor may run from the repository, from an installed package, or
+    from a container with the manifest mounted elsewhere, so the lookup
+    checks the environment first and then the plausible locations.
+    """
+    import os
+
+    override = os.environ.get("NEXUS_MONITOR_CONFIG")
+    candidates = []
+    if override:
+        candidates.append(Path(override))
+    candidates.append(Path(__file__).resolve().parent.parent / "nexus.config.json")
+    candidates.append(Path.cwd() / "nexus.config.json")
+
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[-1]
+
+
+DEFAULT_CONFIG_PATH = _default_config_path()
 
 
 # ---------------------------------------------------------------------------
@@ -287,11 +309,13 @@ def detect_breach(probe: Probe, detector: Detector,
             symptoms=[{
                 "service": probe.node.id,
                 "target": probe.node.id,
+                "kind": "container",
                 "metric": "probe_reachable",
                 "value": 0,
                 "baseline": 1,
                 "zScore": 0.0,
                 "error": probe.error,
+                "reason": f"the component did not answer on port {probe.node.port}",
             }],
             logs=[f"Physical probe failed for node {probe.node.id} on port "
                   f"{probe.node.port}: {probe.error}"],
@@ -443,7 +467,10 @@ def run_daemon(config_path: Path | None = None, interval_ms: int = 1500,
         print(f"  [BREACH DETECTED] {breach.node.id}: {breach.detail}")
         print(f"  SYMPTOMS: {json.dumps(breach.symptoms, default=str)}")
         try:
-            with NexusClient(base_url=api_url) as client:
+            cfg = get_settings()
+            cfg = get_settings()
+            base_url = api_url or "http://nexus-api:8000"
+            with NexusClient(base_url=base_url, session_id=cfg.service_token) as client:
                 res = client.create_incident(**payload)
             incident_id = res["data"]["id"]
             print(f"  INCIDENT: {incident_id} — persisted and queued for investigation")

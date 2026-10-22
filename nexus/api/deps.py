@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from .. import bus
+from ..config import get_settings
 
 SESSION_COOKIE = "nexus_session"
 
@@ -41,8 +42,26 @@ def current_session(request: Request) -> dict[str, Any] | None:
 
 
 def require_auth(request: Request) -> dict[str, Any]:
-    """FastAPI dependency enforcing a valid operator session."""
+    """FastAPI dependency enforcing a valid operator session.
+
+    A service token is also accepted. The monitoring daemon uses it to raise
+    incidents without an operator session: it is an operator-less request
+    from a trusted component of the system, not a privileged one. It carries
+    OPERATOR authority and nothing more.
+    """
+    cfg = get_settings()
     session_id = extract_session_id(request)
+
+    if cfg.service_token and session_id == cfg.service_token:
+        session = {
+            "userId": "service:monitor",
+            "email": "monitor@nexus.local",
+            "name": "monitor daemon",
+            "role": "OPERATOR",
+        }
+        request.state.session = session
+        return session
+
     if not session_id:
         raise HTTPException(
             status_code=401,

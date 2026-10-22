@@ -2,23 +2,86 @@
   "cluster": "nexus-local",
   "thresholds": {
     "sigma": 3.0,
-    "error_rate": 0.20,
-    "latency_ms": 400
+    "error_rate": 0.2,
+    "latency_ms": 400,
+    "min_samples": 5,
+    "min_abs_deviation": 0.0,
+    "baseline_window": 60
   },
   "nodes": [
-    { "id": "gateway", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 8080, "metrics_path": "/metrics" },
-    { "id": "order-service", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3001, "metrics_path": "/metrics" },
-    { "id": "payment-service", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3002, "metrics_path": "/metrics" },
-    { "id": "inventory-service", "type": "service", "protocol": "http", "host": "127.0.0.1", "port": 3003, "metrics_path": "/metrics" },
-    { "id": "redis", "type": "cache", "protocol": "tcp", "host": "127.0.0.1", "port": 6380, "container": "nexus-redis" },
-    { "id": "postgres", "type": "database", "protocol": "tcp", "host": "127.0.0.1", "port": 5434, "container": "nexus-postgres" }
+    {
+      "id": "gateway",
+      "type": "service",
+      "protocol": "http",
+      "host": "nginx",
+      "port": 80,
+      "metrics_path": "/metrics"
+    },
+    {
+      "id": "order-service",
+      "type": "service",
+      "protocol": "http",
+      "host": "order-service",
+      "port": 3001,
+      "metrics_path": "/metrics"
+    },
+    {
+      "id": "payment-service",
+      "type": "service",
+      "protocol": "http",
+      "host": "payment-service",
+      "port": 3002,
+      "metrics_path": "/metrics"
+    },
+    {
+      "id": "inventory-service",
+      "type": "service",
+      "protocol": "http",
+      "host": "inventory-service",
+      "port": 3003,
+      "metrics_path": "/metrics"
+    },
+    {
+      "id": "redis",
+      "type": "cache",
+      "protocol": "tcp",
+      "host": "redis",
+      "port": 6379,
+      "container": "nexus-redis"
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "protocol": "tcp",
+      "host": "postgres",
+      "port": 5432,
+      "container": "nexus-postgres"
+    }
   ],
   "topology": [
-    { "from": "gateway", "to": "order-service" },
-    { "from": "order-service", "to": "payment-service" },
-    { "from": "order-service", "to": "inventory-service" },
-    { "from": "payment-service", "to": "redis" },
-    { "from": "payment-service", "to": "postgres" },
-    { "from": "inventory-service", "to": "postgres" }
+    {
+      "from": "gateway",
+      "to": "order-service"
+    },
+    {
+      "from": "order-service",
+      "to": "payment-service"
+    },
+    {
+      "from": "order-service",
+      "to": "inventory-service"
+    },
+    {
+      "from": "payment-service",
+      "to": "redis"
+    },
+    {
+      "from": "payment-service",
+      "to": "postgres"
+    },
+    {
+      "from": "inventory-service",
+      "to": "postgres"
+    }
   ]
 }

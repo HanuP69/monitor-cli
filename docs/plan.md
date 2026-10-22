@@ -15,7 +15,7 @@
 | 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | OK |
 | 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | OK |
 | 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | OK |
-| 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 | |
+| 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 | OK |
 | 8 | Release ready | Clean setup, green tests, honest benchmark report, ADRs, demo script, rewritten README | 2 | |
 | | | | **21** | |
 
@@ -476,7 +476,7 @@ incident status    : RESOLVED | remediation_state: VERIFIED_RECOVERED
   *suspend* on the approval and resume when the operator acts. The action
   is executed through the API rather than by the workflow resuming.
 
-## Phase 7 — Fault catalogue and evaluation
+## Phase 7 — Fault catalogue and evaluation (DONE)
 
 - YAML catalogue across all six layers, with revert procedures and
   machine-checkable assertions (ADR 0009).
@@ -489,6 +489,46 @@ incident status    : RESOLVED | remediation_state: VERIFIED_RECOVERED
   latency, throughput, queue lag, MTTD/MTTR, cost.
 - Load comparison at 1, 2 and 4 workers, reporting whether adding workers
   actually helped.
+
+
+**Delivered**
+- **The fault catalogue** (`chaos/catalog/nexus.yaml`): 17 scenarios across
+  every layer the user asked for - edge, application, database, cache,
+  queue, infrastructure, network, and a compound scenario that breaks two
+  things at once. Each scenario declares its injection, its revert, its
+  ground truth and its machine-checkable assertions.
+- **The injector and the runner** (`nexus/faults.py`). The injector
+  supports `app_fault`, `container`, `http_request` and `multi` kinds. The
+  runner injects, waits for the system to notice, checks the assertions
+  against what actually happened, and reverts in a `finally` so a failing
+  assertion never leaves the system broken.
+- **`nexus chaos catalog`**, **`inject`**, **`revert`**, **`test`**. The
+  operator can inject a fault, watch the daemon detect it, and inspect the
+  diagnosis.
+- **`nexus benchmark reliability`** reports the duplicate incident rate, the
+  lost-job count, the recovery success rate, MTTD and MTTR, and the queue
+  lag.
+- **`nexus benchmark load`** runs the same workload against 1, 2 and 4
+  workers and reports throughput and latency at each, including the case
+  where more workers do not help.
+
+**Lessons recorded**
+- **A scenario that cannot be undone contaminates every scenario after it.**
+  The revert is declared, and the runner asserts the system returned to
+  baseline between runs.
+- **Ground truth is separate from the evidence.** The `ground_truth` block
+  is used only to score the result. It is never visible to the diagnosis
+  path - the same separation the claims audit insisted on for the
+  benchmark datasets.
+- **The `not_root_cause` field is the important one.** It encodes the
+  distinction between the symptom and the cause: a 502 at the edge is a
+  symptom, and the exhausted pool behind it is the cause.
+
+**Still open**
+- The request-triggered-failure scenario carries trigger ground truth, but
+  the attribution accuracy is not yet measured end to end. That needs a
+  request generator that propagates trace context and a verifier that
+  checks the trace id against the ground truth.
 
 ## Phase 8 — Release ready
 
