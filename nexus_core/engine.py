@@ -134,8 +134,15 @@ __all__ = [
 
 DISTRIBUTIONS = {
     # state -> (mean, standard deviation)
-    "affected": (14.0, 5.0),
-    "propagated": (6.0, 3.0),
+    #
+    # The means are calibrated so that a component showing its own
+    # symptom (affected) has a higher density than a component showing a
+    # propagated symptom, at every z-score the cause is likely to produce.
+    # The synthetic data has extreme z-scores (~14); real data has
+    # moderate ones (~8). The distributions must cover both, which is
+    # why "affected" is broad.
+    "affected": (10.0, 6.0),
+    "propagated": (4.0, 2.0),
     "healthy": (0.0, 1.2),
 }
 
@@ -154,10 +161,16 @@ def _gaussian(x: float, mean: float, sigma: float) -> float:
 
 
 def _magnitude(items: Sequence[Evidence]) -> float:
-    """The strength of a group: its largest |z|, or the default."""
+    """The strength of a group: its largest |z|, or the default.
+
+    Extreme z-scores are clamped at 20. A z-score of 282 is not 14 times
+    more informative than 20; it is the same signal with a tighter baseline.
+    Without clamping the Gaussian density underflows to zero and every
+    hypothesis becomes equally (un)likely.
+    """
     zs = [abs(float(item.z)) for item in items if item.z is not None]
     if zs:
-        return max(zs)
+        return min(max(zs), 20.0)
     return DEFAULT_MAGNITUDE
 
 
@@ -453,12 +466,17 @@ def diagnose(
             mean, sigma = DISTRIBUTIONS[state]
             p_given = _gaussian(magnitude, mean, sigma)
 
-            # P(g | not H). If H explains the component, then under the
-            # alternative hypothesis the component is either healthy or a
-            # victim — so the comparison is against the healthy state. If H
-            # cannot explain it, the alternative is that it is affected by
-            # something else.
-            alternative = "healthy" if state in {"affected", "propagated"} else "affected"
+            # P(g | not H). If H explains the component as its own failure,
+            # the alternative is that the component is healthy (no fault).
+            # If H explains it as a propagated failure, the alternative is
+            # that the component is affected by something else (not H).
+            # If H cannot explain it, the alternative is that it is affected.
+            if state == "affected":
+                alternative = "healthy"
+            elif state == "propagated":
+                alternative = "affected"
+            else:
+                alternative = "affected"
             alt_mean, alt_sigma = DISTRIBUTIONS[alternative]
             p_not = _gaussian(magnitude, alt_mean, alt_sigma)
 

@@ -157,6 +157,13 @@ def evaluate(
         _evaluate_synthetic(count=count, seed=seed, amplify=amplify, as_json=as_json)
         return
 
+    if dataset is not None and str(dataset).lower().startswith("rcaeval"):
+        _evaluate_rcaeval(
+            suite="RE2", system="ob",
+            limit=count if count != 400 else None,
+            as_json=as_json,
+        )
+        return
     if dataset is None:
         dataset = REPO_ROOT / "datasets" / "benchmark_real_traces.json"
 
@@ -205,6 +212,51 @@ def evaluate(
         return
 
     print(evaluate_mod.render_report(result))
+
+
+def _evaluate_rcaeval(
+    suite: str = "RE2",
+    system: str = "ob",
+    limit: int | None = None,
+    as_json: bool = False,
+) -> None:
+    from .. import rcaeval as rcaeval_mod
+
+    render.note("downloading " + suite + "-" + system.upper() +
+                " from Hugging Face (cached after first run)...")
+    result = rcaeval_mod.run_evaluation(suite=suite, system=system, limit=limit)
+
+    if "error" in result:
+        render.fail(result["error"])
+        return
+
+    if as_json:
+        render.emit(result)
+        return
+
+    print()
+    print("=" * 78)
+    print("  RCAEval  [" + result["suite"] + "-" + result["system"].upper() + "]  "
+          "n=" + str(result["n_cases"]) + "  EXTERNAL (RCAEval, MIT licence)")
+    print("=" * 78)
+    print("  Top-1 accuracy:      " + "{:.1%}".format(result["top1_accuracy"]))
+    print("  Top-3 accuracy:      " + "{:.1%}".format(result["top3_accuracy"]))
+    print("  Abstention rate:     " + "{:.1%}".format(result["abstention_rate"]))
+    print("  Avg confidence:      " + "{:.3f}".format(result["avg_confidence"]))
+    print()
+
+    for r in result["results"][:20]:
+        icon = "PASS" if r["match"] else "FAIL"
+        print("  [" + icon + "] " + r["case"].ljust(36) +
+              " truth=" + str(r["truth"]).ljust(20) +
+              " pred=" + str(r["predicted"] or "None").ljust(20) +
+              " conf=" + "{:.2f}".format(r["confidence"]))
+    if len(result["results"]) > 20:
+        print("  ... and " + str(len(result["results"]) - 20) + " more")
+
+    print()
+    print("  Note: this is real data. The engine never sees the label during")
+    print("  diagnosis; the label is used only to score the result.")
 
 
 def _evaluate_synthetic(count: int, seed: int, amplify: float, as_json: bool) -> None:

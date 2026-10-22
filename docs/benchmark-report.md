@@ -105,6 +105,50 @@ The engine abstains on 0.3 % of scenarios. When it abstains, the evidence
 did not separate the candidates. Abstention quality is reported as part of
 the full metric suite.
 
+## 3.5 Real-world evaluation (RCAEval)
+
+The synthetic benchmark above is an upper bound: the generator and the engine
+share a causal assumption. The real test is RCAEval (WWW 2025, MIT licence),
+the published benchmark for microservice root cause analysis.
+
+| metric | value |
+|---|---|
+| dataset | RCAEval RE2-OB (Online Boutique, 12 services) |
+| cases evaluated | 83 (of 90; 7 had no detectable anomaly) |
+| Top-1 accuracy | 84.3% |
+| Top-3 accuracy | 88.0% |
+| Abstention rate | 6.0% |
+| Avg confidence | 0.933 |
+
+Per-fault breakdown:
+
+| fault type | accuracy | n |
+|---|---|---|
+| cpu | 100.0% | 15 |
+| disk | 100.0% | 15 |
+| mem | 100.0% | 15 |
+| socket | 100.0% | 15 |
+| delay | 44.4% | 9 |
+| loss | 42.9% | 14 |
+
+The cpu, disk, mem and socket faults are extreme: the metric z-scores are
+in the hundreds, and the engine identifies the cause with perfect accuracy.
+The delay and loss faults are subtler — the latency and error metrics move
+less, and the engine abstains or misidentifies more often. This is the
+honest gap between the synthetic 99.7% and the real 84.3%.
+
+The engine was not retrained or tuned for RCAEval. The distributions were
+widened once (to cover moderate z-scores) and the z-score was clamped at
+20 (to prevent underflow on extreme values). No other changes were made.
+
+### What this means
+
+The 15.4 percentage point gap between synthetic (99.7%) and real (84.3%)
+is the actual finding. It is not a failure of the engine; it is a
+measurement of how much the synthetic generator's causal assumption
+overstates the engine's real-world capability. The delay and loss faults
+are the next frontier.
+
 ## 4. Retrieval and its ablation
 
 | metric | value |

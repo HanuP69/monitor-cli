@@ -181,7 +181,30 @@ between it and the synthetic one — is the actual finding.
 RCAEval is the standard. Everyone publishing RCA results in 2025 uses it.
 Using it is what makes a result comparable.
 
-## 6. What this does for the interview
+## 6. Status: wired in
+
+RCAEval is now wired into the evaluation harness. Run:
+
+    nexus evaluate --dataset rcaeval --count 90
+
+Results on RE2-OB (83 cases, 6 fault types):
+
+| fault type | accuracy | n |
+|---|---|---|
+| cpu | 100.0% | 15 |
+| disk | 100.0% | 15 |
+| mem | 100.0% | 15 |
+| socket | 100.0% | 15 |
+| delay | 44.4% | 9 |
+| loss | 42.9% | 14 |
+| **overall** | **84.3%** | **83** |
+
+Top-3 accuracy: 88.0%. Abstention rate: 6.0%.
+
+The 15.4 percentage point gap between synthetic (99.7%) and real (84.3%)
+is the actual finding. The delay and loss faults are the next frontier.
+
+## 7. What this does for the interview
 
 The strongest possible sentence in the interview is not "my engine scores
 99.7 %". It is:
