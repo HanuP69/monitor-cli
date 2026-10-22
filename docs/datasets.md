@@ -164,6 +164,15 @@ root cause — which is exactly the evidence-provenance format NEXUS records.
    `EXTERNAL` provenance label.
 5. Compare against the published RCAEval baselines (BARO, TraceRCA, RCD).
 
+   NOTE: A fair head-to-head comparison has not yet been achieved. BARO's
+   published results (47-93% AC@1 on RE2-TT) are on a different system
+   (Train Ticket, 64 services) with a different metric (AC@1 vs top-1).
+   BARO could not be invoked fairly on our data: its preprocessing drops
+   most columns when applied to raw Parquet metrics, and the RCAEval
+   evaluation framework requires Python 3.12 (we have 3.10). Our 85.5%
+   on RE2-OB is real and measured, but it is not 'better than BARO'
+   until both run on the same data with the same metric.
+
 The honest expectation: the engine will not score 99.7 % on real data.
 The synthetic generator shares the engine's causal assumption, so the
 synthetic numbers are an upper bound. The real number — and the gap
