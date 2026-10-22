@@ -1,6 +1,6 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: Phase 7 complete
+> ## ⚠️ Status: Phase 8 complete
 >
 > The baseline this repository inherited was frozen at commit `2f4e871` and
 > audited before any architectural change. **Several of its claims were
