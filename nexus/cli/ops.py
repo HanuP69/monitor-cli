@@ -426,6 +426,187 @@ def worker_status(as_json: bool = typer.Option(False, "--json", help="Machine-re
 
 
 # ---------------------------------------------------------------------------
+# actions
+# ---------------------------------------------------------------------------
+
+def actions_list(
+    incident_id: Optional[str] = typer.Option(None, "--incident", help="Filter by incident."),
+    status: Optional[str] = typer.Option(None, "--status", help="Filter by status."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """List the proposed and executed actions."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            res = client.actions(incident_id=incident_id, status=status)
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    actions = res.get("data") or []
+    if as_json:
+        render.emit(actions, True)
+        return
+
+    render.banner(f"NEXUS // ACTION LEDGER ({len(actions)} RECORDS)")
+    if not actions:
+        render.note("[NO ACTIONS]")
+        return
+
+    rows = []
+    for action in actions:
+        rows.append([
+            action["action_id"][:12],
+            action["incident_id"],
+            action["action_name"],
+            action["status"],
+            action.get("approved_by") or "-",
+        ])
+    render.table(["ACTION", "INCIDENT", "ACTION NAME", "STATUS", "APPROVED BY"], rows)
+
+
+def actions_show(
+    action_id: str = typer.Argument(..., help="Action identifier."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Show one action and its audit trail."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            action = client.action(action_id)["data"]
+            audit = client.action_audit(action_id).get("data") or []
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    if as_json:
+        render.emit({"action": action, "audit": audit}, True)
+        return
+
+    render.banner(f"NEXUS // ACTION {action_id[:16]}")
+    render.note(f"INCIDENT:      {action['incident_id']}")
+    render.note(f"ACTION:        {action['action_name']}")
+    render.note(f"STATUS:        {action['status']}")
+    render.note(f"PARAMETERS:    {json.dumps(action.get('parameters') or {})}")
+    render.note(f"PROPOSED BY:   {action.get('proposed_by') or '-'}")
+    render.note(f"APPROVED BY:   {action.get('approved_by') or '-'}")
+    render.note(f"EXECUTED AT:   {action.get('executed_at') or '-'}")
+    render.note(f"VERIFIED AT:   {action.get('verified_at') or '-'}")
+
+    if audit:
+        render.section("AUDIT TRAIL")
+        for entry in audit:
+            render.note(f"  {entry.get('created_at')}  {entry.get('actor')}  {entry.get('action')}")
+
+
+def actions_approve(
+    action_id: str = typer.Argument(..., help="Action identifier."),
+    reason: str = typer.Option("", "--reason", help="Why this is being approved."),
+) -> None:
+    """Approve a proposed action."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            client.approve_action(action_id, reason)
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    render.ok(f"approved {action_id[:16]}")
+
+
+def actions_reject(
+    action_id: str = typer.Argument(..., help="Action identifier."),
+    reason: str = typer.Option("", "--reason", help="Why this is being rejected."),
+) -> None:
+    """Reject a proposed action."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            client.reject_action(action_id, reason)
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    render.ok(f"rejected {action_id[:16]}")
+
+
+def actions_execute(
+    action_id: str = typer.Argument(..., help="Action identifier."),
+) -> None:
+    """Execute an approved action. At most once."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            result = client.execute_action(action_id)
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    data = result.get("data") or {}
+    render.banner("NEXUS // ACTION EXECUTED")
+    render.note(f"STATUS:  {data.get('status')}")
+    outcome = data.get("outcome") or {}
+    render.note(f"DETAIL:  {json.dumps(outcome, default=str)[:400]}")
+
+
+def actions_verify(
+    action_id: str = typer.Argument(..., help="Action identifier."),
+    tolerance: float = typer.Option(0.25, "--tolerance", help="Allowed deviation from the baseline."),
+    wait_seconds: int = typer.Option(45, "--wait", help="How long to wait for recovery."),
+) -> None:
+    """Verify, independently, that the remediation worked."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            result = client.verify_action(action_id, tolerance=tolerance, wait_seconds=wait_seconds)
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    _render_verification(result.get("data") or {})
+
+
+def incidents_verify(
+    incident_id: str = typer.Argument(..., help="Incident identifier."),
+    tolerance: float = typer.Option(0.25, "--tolerance", help="Allowed deviation from the baseline."),
+    wait_seconds: int = typer.Option(45, "--wait", help="How long to wait for recovery."),
+) -> None:
+    """Verify that an incident has recovered, by reading the component directly."""
+    from ..cli.client import NexusClient
+
+    with NexusClient() as client:
+        try:
+            result = client.verify_incident(
+                incident_id, tolerance=tolerance, wait_seconds=wait_seconds
+            )
+        except Exception as exc:
+            render.fail(str(exc))
+            return
+
+    _render_verification(result.get("data") or {})
+
+
+def _render_verification(data: dict[str, Any]) -> None:
+    render.banner("NEXUS // INDEPENDENT VERIFICATION")
+    render.note(f"OUTCOME:  {str(data.get('outcome', 'unknown')).upper()}")
+    render.note(f"SERVICE:  {data.get('service') or '-'}")
+    render.note(f"DETAIL:   {data.get('detail') or ''}")
+    for check in data.get("checks") or []:
+        mark = "PASS" if check.get("passed") else "FAIL"
+        render.note(
+            f"  [{mark}] {check.get('name')}  observed={check.get('observed')} "
+            f"expected={check.get('expected')}"
+        )
+
+
+# ---------------------------------------------------------------------------
 # chaos
 # ---------------------------------------------------------------------------
 

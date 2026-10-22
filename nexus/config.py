@@ -104,6 +104,22 @@ class Settings:
     # message recoverable.
     claim_idle_ms: int = field(default_factory=lambda: _env_int("NEXUS_CLAIM_IDLE_MS", 10000))
 
+    # --- scope -------------------------------------------------------------
+    # The sandbox boundary. There is no production execution path in this
+    # codebase, and `NEXUS_ENVIRONMENT=production` removes actions rather
+    # than enabling them.
+    environment: str = field(default_factory=lambda: _env("NEXUS_ENVIRONMENT", "local"))
+    sandbox_environments: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            _env("NEXUS_SANDBOX_ENVIRONMENTS", "local,sandbox,dev,test").split(",")
+        )
+    )
+    sandbox_container_prefixes: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            _env("NEXUS_SANDBOX_CONTAINER_PREFIXES", "nexus-").split(",")
+        )
+    )
+
     # --- chaos -------------------------------------------------------------
     # Deliberate failure injection. Used to prove that the recovery paths
     # work, rather than asserting that they would.

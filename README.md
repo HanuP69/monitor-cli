@@ -1,6 +1,6 @@
 # NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
 
-> ## ⚠️ Status: Phase 5 complete
+> ## ⚠️ Status: Phase 6 complete
 >
 > The baseline this repository inherited was frozen at commit `2f4e871` and
 > audited before any architectural change. **Several of its claims were
@@ -217,6 +217,21 @@ nexus chaos test --suite reliability          # all six
 nexus knowledge search "database connection pool exhaustion"
 ```
 
+### Guarded remediation
+
+The action is *proposed* by the diagnosis, *approved* by an operator,
+*executed* at most once, and then *verified* independently — the incident
+is resolved because the system measurably got better, not because an
+action ran.
+
+```bash
+nexus actions list
+nexus actions approve <action-id> --reason "pool exhaustion confirmed"
+nexus actions execute <action-id>
+nexus actions verify <action-id>
+nexus incidents verify <incident-id>
+```
+
 ```
 $ nexus chaos test --suite reliability
   worker-crash-after-read            PASSED
@@ -271,7 +286,7 @@ Every read command accepts `--json`.
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest              # 279 tests, ~20 seconds
+python -m pytest              # 296 tests, ~25 seconds
 python -m pytest -v           # verbose
 ```
 
@@ -300,6 +315,7 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_workflow.py` | The investigation graph: its three branches, its checkpointing, and that a resumed run does not re-collect the evidence |
 | `tests/test_reliability.py` | The recovery mechanisms: `XAUTOCLAIM` reclaiming a dead consumer's job, the idempotency marker, and the fencing token |
 | `tests/test_math_engine.py` | The probabilistic engine: the causal direction, the magnitude model, abstention, the leakage check, and invariance to renaming the components |
+| `tests/test_remediation.py` | The safety boundary: a finite catalogue, the sandbox scope, role-based approval, at-most-once execution, and an append-only audit trail |
 | `tests/test_chaos_scenarios.py` | The chaos scenarios as tests (opt-in: `NEXUS_CHAOS_TESTS=1`) |
 
 A failing `pytest` run blocks a commit.

@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { serverMiddleware, tracedFetch } from './otel.js';
+import { registerAdminRoutes } from './admin.js';
 import { publishMetric, publishSystemEvent, publishError } from './telemetry.js';
 
 const app = express();
@@ -14,6 +15,7 @@ const PAYMENT_URL = process.env.PAYMENT_URL || 'http://localhost:3002/payments';
 
 app.use(cors());
 app.use(express.json());
+registerAdminRoutes(app);
 app.use(serverMiddleware('order-service'));
 
 let stats = {

@@ -190,6 +190,7 @@ def list_incidents(
         rows = db.fetch_all(
             conn,
             f"SELECT id, fingerprint, service, severity, status, detected_at, resolved_at, "
+            "       remediation_state, "
             f"summary, lease_owner, lease_epoch, created_at, updated_at "
             f"FROM incidents {where} ORDER BY detected_at DESC LIMIT %s",
             params,
@@ -308,6 +309,7 @@ def get_incident(incident_id: str, session: dict = Depends(require_auth)) -> dic
         row = db.fetch_one(
             conn,
             "SELECT id, fingerprint, service, severity, status, detected_at, resolved_at, "
+            "       remediation_state, "
             "summary, lease_owner, lease_epoch, created_at, updated_at "
             "FROM incidents WHERE id = %s",
             (incident_id,),
@@ -415,6 +417,33 @@ def add_evidence(
             (incident_id,),
         )
     return {"success": True, "count": len(items)}
+
+
+class VerificationRequest(BaseModel):
+    tolerance: float = 0.25
+    wait_seconds: int = 45
+
+
+@router.post("/{incident_id}/verify")
+def verify_incident_endpoint(
+    incident_id: str,
+    payload: VerificationRequest,
+    session: dict = Depends(require_auth),
+) -> dict[str, Any]:
+    """Verify, independently, that an incident has recovered.
+
+    The verifier reads the affected component **directly** — its health and
+    metrics endpoints — rather than trusting the evidence the investigation
+    gathered. The incident is resolved only if the breaching metrics are
+    back within tolerance of their baselines.
+    """
+    from ..verify import apply_verification, verify_incident as run_verification
+
+    verification = run_verification(
+        incident_id, tolerance=payload.tolerance, wait_seconds=payload.wait_seconds
+    )
+    apply_verification(incident_id, verification)
+    return {"success": True, "data": verification.as_dict()}
 
 
 @router.post("/{incident_id}/diagnosis")

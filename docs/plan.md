@@ -14,7 +14,7 @@
 | 3 | End-to-end event path | A webhook creates a durable incident and a worker investigates it; the result is visible in `nexus incidents show` | 2 | ✅ |
 | 4 | Recovery demonstrated | Duplicate delivery, worker crash, Redis outage and Postgres outage are handled safely; no lost jobs, no duplicate incidents | 3 | OK |
 | 5 | Math and RAG validated | Diagnosis evaluated on held-out labels vs a rule-based baseline; Brier + ECE reported; every evidence item traceable to a source | 4 | OK |
-| 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | |
+| 6 | Remediation guarded | Actions typed, authorised, auditable, independently verified; arbitrary command execution is impossible | 2 | OK |
 | 7 | Fault catalogue & eval | YAML scenarios across all six layers, compound scenarios, held-out split, CI-runnable | 3 | |
 | 8 | Release ready | Clean setup, green tests, honest benchmark report, ADRs, demo script, rewritten README | 2 | |
 | | | | **21** | |
@@ -401,15 +401,80 @@ precisely to show how much of the result depends on the parameterisation.
   an unfixed `cases.parquet` dependency and an unrecorded licence
   (`docs/claims-audit.md` §1.3).
 
-## Phase 6 — Remediation guarded
+## Phase 6 - Remediation guarded (DONE)
 
-- Typed action catalogue, validated parameters, sandbox scope only
-  (ADR 0008).
-- Policy engine: permissions, approval requirement, reversibility.
-- Approval flow with operator identity and an append-only audit trail.
-- Executor with `action_id` uniqueness checked before the effect.
-- Independent verification worker using signals distinct from the
-  diagnosis inputs.
+**Delivered**
+- **The policy engine** (`nexus/policy.py`), separate from both the
+  diagnosis that *proposes* and the executor that *performs*. It checks,
+  in order of severity:
+  1. the action is in the catalogue;
+  2. the environment is a sandbox;
+  3. the target container is in scope;
+  4. the parameters validate;
+  5. the operator's role may approve this action.
+- **The sandbox boundary is a subtraction, not an addition.** Setting
+  `NEXUS_ENVIRONMENT=production` does not enable more actions - it
+  *removes* them. There is no production execution path in this codebase.
+- **The executor** (`nexus/executor.py`) claims an action atomically
+  *before* the effect:
+  `UPDATE actions SET status='EXECUTING' WHERE action_id=%s AND status IN
+  ('APPROVED','PROPOSED')`. A second attempt affects zero rows and is
+  refused. **At most once** is the right trade for remediation: a missed
+  retry is recoverable by a human, a duplicated side effect is not.
+- **Independent verification** (`nexus/verify.py`). The verifier reads the
+  affected component **directly** - its health and metrics endpoints - and
+  does not consult the diagnosis, the evidence table, or the symptom
+  records. The incident moves to `RESOLVED` only when an independent check
+  observes that the breaching metrics are back within tolerance.
+- **An append-only audit trail.** Every policy check, approval, refusal,
+  execution and verification is recorded.
+- **`nexus actions list|show|approve|reject|execute|verify`** and
+  `nexus incidents verify <id>`.
+
+**The demonstrated flow**
+
+```
+ACTION     : 46e6668811106e74 restart_sandbox_service PENDING_APPROVAL
+--- approve ---
+status     : APPROVED | approved_by: admin@nexus.io
+--- execute (at most once) ---
+status     : EXECUTED
+outcome    : {"ok": true, "command": "POST http://payment-service:3002/admin/restart",
+               "effect": "restart", "duration_ms": 2031.9}
+--- execute again (must be refused) ---
+refused    : the action is 'EXECUTED' and requires an approving operator
+--- independent verification ---
+outcome    : recovered | every observable breaching metric is back within tolerance
+   [PASS] payment-service/latency_ms is back within tolerance  observed=10.0  expected=<= 118.8
+incident status    : RESOLVED | remediation_state: VERIFIED_RECOVERED
+```
+
+**Lessons recorded**
+- **The executor must not need host privileges.** The first version called
+  `docker restart`, which means the API container needs the Docker socket -
+  and the Docker socket is effectively root on the host. Handing it to the
+  API would mean a compromise of the API is a compromise of the machine.
+  The fixtures now expose `POST /admin/restart`, the service exits, and
+  the runtime's restart policy brings it back. The executor's privilege is
+  an ordinary HTTP call.
+- **A component with no metrics endpoint is not a failing component.** The
+  verifier first demanded reachability from *every* affected component,
+  including a datastore that exposes no HTTP metrics, and reported
+  "indeterminate" for a service that was demonstrably healthy. Components
+  that cannot be observed are now excluded from the decision and reported
+  as excluded - explicitly, rather than silently.
+- **A rollback with no deployment history must be refused, not degraded.**
+  The local sandbox has no deployment controller, so the executor refuses a
+  rollback and says why. It reports the effect it actually performed
+  rather than the one that was asked for.
+
+**Still open**
+- The rollback action is refused in this environment because the runtime
+  cannot change the deployed image. It becomes live with a deployment
+  controller, and the refusal is the correct behaviour until then.
+- The workflow records the approval state and returns; it does not yet
+  *suspend* on the approval and resume when the operator acts. The action
+  is executed through the API rather than by the workflow resuming.
 
 ## Phase 7 — Fault catalogue and evaluation
 

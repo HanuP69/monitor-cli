@@ -37,6 +37,7 @@ monitor_app = typer.Typer(help="Run the monitoring daemon.")
 worker_app = typer.Typer(help="Run the investigation worker and the outbox relay.")
 relay_app = typer.Typer(help="Run the outbox relay.")
 chaos_app = typer.Typer(help="Inject failures and report what the system did.")
+actions_app = typer.Typer(help="Approve, execute and verify remediation actions.")
 knowledge_app = typer.Typer(help="Search the runbook and postmortem knowledge base.")
 
 app.add_typer(auth_app, name="auth")
@@ -45,6 +46,7 @@ app.add_typer(monitor_app, name="monitor")
 app.add_typer(worker_app, name="worker")
 app.add_typer(relay_app, name="relay")
 app.add_typer(chaos_app, name="chaos")
+app.add_typer(actions_app, name="actions")
 app.add_typer(knowledge_app, name="knowledge")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -522,6 +524,13 @@ relay_app.command("start")(ops.relay_start)
 chaos_app.command("list")(ops.chaos_list)
 chaos_app.command("test")(ops.chaos_test)
 knowledge_app.command("search")(ops.knowledge_search)
+actions_app.command("list")(ops.actions_list)
+actions_app.command("show")(ops.actions_show)
+actions_app.command("approve")(ops.actions_approve)
+actions_app.command("reject")(ops.actions_reject)
+actions_app.command("execute")(ops.actions_execute)
+actions_app.command("verify")(ops.actions_verify)
+incidents_app.command("verify")(ops.incidents_verify)
 
 
 # ---------------------------------------------------------------------------

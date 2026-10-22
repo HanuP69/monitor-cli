@@ -17,16 +17,33 @@ router = APIRouter(prefix="/api", tags=["admin"])
 STARTED_AT = time.time()
 
 DEFAULT_SERVICES = [
-    {"id": "gateway", "name": "API Gateway", "type": "service", "dependencies": ["order-service"]},
+    {"id": "gateway", "name": "API Gateway (NGINX)", "type": "service",
+     "dependencies": ["order-service"], "container": "nexus-nginx"},
     {"id": "order-service", "name": "Order Service", "type": "service",
-     "dependencies": ["payment-service", "inventory-service"]},
+     "dependencies": ["payment-service", "inventory-service"],
+     "container": "nexus-order-service"},
     {"id": "payment-service", "name": "Payment Service", "type": "service",
-     "dependencies": ["redis", "postgres"]},
+     "dependencies": ["redis", "postgres"], "container": "nexus-payment-service"},
     {"id": "inventory-service", "name": "Inventory Service", "type": "service",
-     "dependencies": ["postgres"]},
-    {"id": "redis", "name": "Redis Cache & Lock Cluster", "type": "cache", "dependencies": []},
-    {"id": "postgres", "name": "PostgreSQL Primary Database", "type": "database", "dependencies": []},
+     "dependencies": ["postgres"], "container": "nexus-inventory-service"},
+    {"id": "redis", "name": "Redis Cache & Lock Cluster", "type": "cache",
+     "dependencies": [], "container": "nexus-redis"},
+    {"id": "postgres", "name": "PostgreSQL Primary Database", "type": "database",
+     "dependencies": [], "container": "nexus-postgres"},
 ]
+
+# The version the fixtures are running, and the one a rollback would return
+# to. The rollback action is refused when there is no previous version
+# recorded — there is no deployment history to roll back to, and pretending
+# otherwise would be worse than refusing.
+SERVICE_VERSIONS = {
+    "gateway": ("2.0.0", "1.9.0"),
+    "order-service": ("2.0.0", "1.9.0"),
+    "payment-service": ("2.0.0", "1.9.0"),
+    "inventory-service": ("2.0.0", "1.9.0"),
+    "redis": ("7-alpine", None),
+    "postgres": ("pg16", None),
+}
 
 
 @router.get("/health")
@@ -58,6 +75,22 @@ def health() -> dict[str, Any]:
     }
 
 
+# Where each service can be reached **from inside the compose network**.
+#
+# These are the in-network addresses, not the published host ports: the
+# verifier and the executor both run inside the API container, where
+# `127.0.0.1` is the container itself. The *host* addresses live in
+# `nexus.config.json`, which is what the monitoring daemon scrapes.
+SERVICE_ENDPOINTS = {
+    "gateway": ("nginx", 80, "/metrics"),
+    "order-service": ("order-service", 3001, "/metrics"),
+    "payment-service": ("payment-service", 3002, "/metrics"),
+    "inventory-service": ("inventory-service", 3003, "/metrics"),
+    "redis": ("redis", 6379, None),
+    "postgres": ("postgres", 5432, None),
+}
+
+
 @router.post("/admin/seed")
 def seed() -> dict[str, Any]:
     """Seed the service registry with the default topology."""
@@ -66,15 +99,34 @@ def seed() -> dict[str, Any]:
             db.execute(
                 conn,
                 """
-                INSERT INTO services (id, name, type, status, dependencies, last_health_check)
-                VALUES (%s, %s, %s, 'HEALTHY', %s, now())
+                INSERT INTO services
+                    (id, name, type, status, dependencies, container, version,
+                     previous_version, host, port, metrics_path, last_health_check)
+                VALUES (%s, %s, %s, 'HEALTHY', %s, %s, %s, %s, %s, %s, %s, now())
                 ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     type = EXCLUDED.type,
                     dependencies = EXCLUDED.dependencies,
+                    container = EXCLUDED.container,
+                    version = COALESCE(EXCLUDED.version, services.version),
+                    previous_version = COALESCE(EXCLUDED.previous_version, services.previous_version),
+                    host = EXCLUDED.host,
+                    port = EXCLUDED.port,
+                    metrics_path = EXCLUDED.metrics_path,
                     updated_at = now()
                 """,
-                (service["id"], service["name"], service["type"], service["dependencies"]),
+                (
+                    service["id"],
+                    service["name"],
+                    service["type"],
+                    service["dependencies"],
+                    service.get("container"),
+                    SERVICE_VERSIONS.get(service["id"], (None, None))[0],
+                    SERVICE_VERSIONS.get(service["id"], (None, None))[1],
+                    SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[0],
+                    SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[1],
+                    SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[2],
+                ),
             )
     return {"success": True, "message": "Default services seeded successfully"}
 

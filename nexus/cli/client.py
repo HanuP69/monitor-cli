@@ -175,3 +175,42 @@ class NexusClient:
 
     def seed(self) -> dict[str, Any]:
         return self.post("/api/admin/seed")
+
+    # -- actions -----------------------------------------------------------
+
+    def actions(self, **params) -> dict[str, Any]:
+        clean = {k: v for k, v in params.items() if v is not None}
+        return self.get("/api/actions", params=clean)
+
+    def action(self, action_id: str) -> dict[str, Any]:
+        return self.get(f"/api/actions/{action_id}")
+
+    def action_audit(self, action_id: str) -> dict[str, Any]:
+        return self.get(f"/api/actions/{action_id}/audit")
+
+    def approve_action(self, action_id: str, reason: str = "") -> dict[str, Any]:
+        return self.post(f"/api/actions/{action_id}/approve", json={"reason": reason})
+
+    def reject_action(self, action_id: str, reason: str = "") -> dict[str, Any]:
+        return self.post(f"/api/actions/{action_id}/reject", json={"reason": reason})
+
+    def execute_action(self, action_id: str) -> dict[str, Any]:
+        return self.post(f"/api/actions/{action_id}/execute", json={})
+
+    def verify_action(self, action_id: str, tolerance: float = 0.25,
+                      wait_seconds: int = 45) -> dict[str, Any]:
+        # The verification waits for the component to come back, so the
+        # request needs longer than the default timeout.
+        return self.post(
+            f"/api/actions/{action_id}/verify",
+            json={"tolerance": tolerance, "wait_seconds": wait_seconds},
+            timeout=wait_seconds + 30,
+        )
+
+    def verify_incident(self, incident_id: str, tolerance: float = 0.25,
+                        wait_seconds: int = 45) -> dict[str, Any]:
+        return self.post(
+            f"/api/incidents/{incident_id}/verify",
+            json={"tolerance": tolerance, "wait_seconds": wait_seconds},
+            timeout=wait_seconds + 30,
+        )

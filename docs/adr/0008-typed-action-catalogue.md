@@ -148,3 +148,68 @@ never be recorded twice and Phase 6's executor can refuse to run it twice.
 from a diagnosis to a shell: `evaluate_decision_policy` in the legacy
 engine is the only thing that ever produced a command string, and it is
 gone.
+
+---
+
+## What was built (Phase 6)
+
+| Component | File | Job |
+| --- | --- | --- |
+| The catalogue | `nexus/actions.py` | three actions, typed parameters, validated in one place |
+| The policy engine | `nexus/policy.py` | decides whether an action may be performed, and by whom |
+| The executor | `nexus/executor.py` | performs it, at most once |
+| The verification | `nexus/verify.py` | reads the component directly and decides whether it recovered |
+
+### The policy engine's checks
+
+In order of severity, and the first failure is the reported reason:
+
+1. the action is in the catalogue;
+2. the environment is a sandbox;
+3. the target container is in scope;
+4. the parameters validate;
+5. the operator's role may approve this action.
+
+`NEXUS_ENVIRONMENT=production` does not enable more actions. It **removes**
+them: there is no production execution path in this codebase, and there is
+not going to be one added by accident.
+
+### At most once
+
+The claim is atomic and happens before the effect:
+
+```sql
+UPDATE actions SET status = 'EXECUTING', executed_at = now()
+ WHERE action_id = %s AND status IN ('APPROVED', 'PROPOSED')
+```
+
+A second attempt affects zero rows and is refused. If the executor dies
+after the effect but before recording the outcome, the action stays
+`EXECUTING` and a retry is refused — the effect happened once.
+
+**At most once** rather than at least once, deliberately: a missed retry is
+recoverable by a human, a duplicated side effect is not.
+
+### The executor needs no host privileges
+
+The first implementation called `docker restart`, which means the API
+container needs the Docker socket — and the Docker socket is effectively
+root on the host. Handing it to the API would mean a compromise of the API
+is a compromise of the machine.
+
+The fixtures now expose `POST /admin/restart`: the service answers, then
+exits, and the runtime's restart policy brings it back. The executor's
+privilege is an ordinary HTTP call, and the privilege boundary survives.
+
+### The verification is a second opinion
+
+The verifier reads the affected component's health and metrics endpoints
+directly. It does not consult the diagnosis, the evidence table, or the
+symptom records the investigation used. A component with no metrics
+endpoint cannot be observed, and that is reported as *excluded* rather
+than counted as a failure — conflating the two would resolve incidents
+whose component is merely unreachable.
+
+The incident moves to `RESOLVED` only on a `recovered` verification.
+`not_recovered` and `indeterminate` both leave it open, and they are
+different answers.

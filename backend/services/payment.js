@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import Redis from 'ioredis';
 import { serverMiddleware, withSpan } from './otel.js';
+import { registerAdminRoutes } from './admin.js';
 import { publishMetric, publishError } from './telemetry.js';
 
 const app = express();
@@ -14,6 +15,7 @@ const redis = new Redis(process.env.REDIS_URI || 'redis://localhost:6380', {
 
 app.use(cors());
 app.use(express.json());
+registerAdminRoutes(app);
 app.use(serverMiddleware('payment-service'));
 
 let stats = {

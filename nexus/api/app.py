@@ -21,7 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import ENCODERS_BY_TYPE
 from fastapi.responses import JSONResponse
 
-from . import admin, auth, incidents, services, telemetry
+from . import actions, admin, auth, incidents, services, telemetry
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,7 @@ def create_app(*, migrate_on_startup: bool = False) -> FastAPI:
     app.include_router(incidents.router)
     app.include_router(admin.router)
     app.include_router(telemetry.router)
+    app.include_router(actions.router)
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception):  # pragma: no cover
