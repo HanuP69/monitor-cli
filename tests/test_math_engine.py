@@ -23,7 +23,7 @@ from __future__ import annotations
 import pytest
 
 from nexus_core import generator
-from nexus_core.baseline import rule_based_diagnose
+from nexus_core.baseline import rule_based_diagnose, rule_based_multi_hop_diagnose
 from nexus_core.calibration import Prediction, brier_score, expected_calibration_error
 from nexus_core.engine import Evidence, diagnose, transitive_dependencies
 
@@ -268,6 +268,42 @@ def test_the_engine_beats_the_rule_based_baseline():
         f"the causal model scored {engine_accuracy:.1%} and the magnitude "
         f"heuristic scored {baseline_accuracy:.1%}"
     )
+
+
+def test_the_engine_beats_the_multi_hop_baseline():
+    scenarios = generator.generate(TOPOLOGY, count=200, seed=5, amplify_rate=0.3)
+
+    def bayesian(scenario):
+        return diagnose(scenario.service, _evidence_for(scenario), TOPOLOGY).root_cause
+
+    def multi_hop(scenario):
+        return rule_based_multi_hop_diagnose(scenario.service, _evidence_for(scenario), TOPOLOGY)["rootCause"]
+
+    engine_accuracy = _accuracy(scenarios, bayesian)
+    multi_hop_accuracy = _accuracy(scenarios, multi_hop)
+
+    assert engine_accuracy >= multi_hop_accuracy, (
+        f"the causal model scored {engine_accuracy:.1%} and the multi-hop "
+        f"baseline scored {multi_hop_accuracy:.1%}"
+    )
+
+
+def test_multi_hop_baseline_handles_transitive_dependencies():
+    """Verify that multi-hop baseline traverses deep dependency chains."""
+    # postgres fails, but order-service and payment-service are symptomatic victims
+    evidence = [
+        metric("order-service", "latency_ms", 18.0),
+        metric("payment-service", "latency_ms", 12.0),
+        metric("postgres", "pool_wait_ms", 10.0),
+    ]
+    # 1-hop checks only order-service's direct dependencies (e.g. payment-service)
+    res_one_hop = rule_based_diagnose("order-service", evidence, TOPOLOGY)
+    # multi-hop checks full transitive chain and finds postgres as causal sink
+    res_multi_hop = rule_based_multi_hop_diagnose("order-service", evidence, TOPOLOGY)
+
+    assert res_multi_hop["rootCause"] == "postgres"
+    assert res_multi_hop["confidence"] > 0.0
+    assert "rule_based_multi_hop" in res_multi_hop["method"]
 
 
 def test_the_gap_widens_when_the_symptom_magnitude_stops_being_informative():

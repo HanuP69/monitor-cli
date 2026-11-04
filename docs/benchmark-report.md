@@ -45,18 +45,31 @@ The full audit is in `docs/claims-audit.md`.
 
 ### 3.1 The comparison
 
-Three engines over the same 600 generated scenarios, half of them held out
+Four engines over the same 600 generated scenarios, half of them held out
 on a different generator seed. The labels are **not** recoverable from the
 input: the metric names are generic, and identifying the cause requires
 the topology.
 
 | engine | Top-1 | Top-3 | Macro F1 | Brier | ECE | abstain |
 |---|---|---|---|---|---|---|
-| legacy_softmax | 94.0–94.7 % | 99–100 % | 94.4–96.2 % | 0.082–0.097 | 0.022–0.029 | 0.0 % |
-| rule_based | 72.7–88.3 % | 97–98 % | 86.6–93.0 % | 0.489–0.550 | 0.278–0.434 | 0.0 % |
-| **bayesian_topological** | **99.7 %** | **100 %** | **100 %** | **0.006** | **0.012** | **0.3 %** |
+| legacy_softmax | 94.0–97.0 % | 99–100 % | 94.4–96.8 % | 0.044–0.097 | 0.014–0.029 | 0.0 % |
+| rule_based (1-hop) | 72.7–90.7 % | 96–98 % | 86.6–93.0 % | 0.475–0.550 | 0.278–0.453 | 0.0 % |
+| rule_based_multi_hop | 88.0–91.5 % | 97–98 % | 86.0–91.0 % | 0.257–0.320 | 0.176–0.240 | 0.0 % |
+| **bayesian_topological** | **99.7–100.0 %** | **100 %** | **100 %** | **0.000–0.006** | **0.000–0.012** | **0.0–0.3 %** |
 
-### 3.2 Amplification
+### 3.2 Log Evidence Ablation
+
+The evaluation suite tests every engine with and without log evidence to
+ensure keyword string-matching in logs does not mask topological reasoning:
+
+| engine | With Logs | Without Logs | Delta |
+|---|---|---|---|
+| legacy_softmax | 97.0 % | 91.3 % | **+5.7 %** (boosted by log component names) |
+| rule_based | 90.7 % | 90.7 % | 0.0 % |
+| rule_based_multi_hop | 88.0 % | 88.0 % | 0.0 % |
+| bayesian_topological | 100.0 % | 100.0 % | 0.0 % (pure topology + metric model) |
+
+### 3.3 Amplification
 
 The fraction of scenarios where a victim's symptom looks *worse* than the
 cause's. This is what queueing and retry storms genuinely do, and it is
@@ -71,7 +84,7 @@ the condition under which magnitude alone stops working.
 The magnitude heuristic collapses from 88 % to 73 %. The causal model does
 not move. **That gap is the value of the topology.**
 
-### 3.3 Calibration
+### 3.4 Calibration
 
 The rule-based baseline's expected calibration error reaches 0.43, because
 its confidence is a fixed 0.8. An uncalibrated confidence is worse than
@@ -91,7 +104,7 @@ The engine is conservative: it is right slightly more often than it says it
 is. That is the safe direction for a system that acts on its own
 conclusions.
 
-### 3.4 The checks that make the result credible
+### 3.5 The checks that make the result credible
 
 | check | result | what it shows |
 |---|---|---|

@@ -202,8 +202,11 @@ def load_cases(suite="RE2", system="ob", cache_dir=None):
     return df[mask].reset_index(drop=True)
 
 
-def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None):
+def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine="all"):
     from nexus import diagnosis
+    from nexus_core.baseline import rule_based_diagnose, rule_based_multi_hop_diagnose
+    from nexus_core.diagnosis import infer_root_cause_topological
+    from nexus_core.engine import Evidence
 
     if cache_dir is None:
         cache_dir = Path.home() / ".cache" / "nexus" / "rcaeval"
@@ -219,6 +222,13 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None):
     download_suite(suite, system, cache_dir)
 
     results = []
+    engine_stats = {
+        "bayesian_topological": {"top1": 0, "top3": 0, "abstain": 0},
+        "legacy_softmax": {"top1": 0, "top3": 0, "abstain": 0},
+        "rule_based": {"top1": 0, "top3": 0, "abstain": 0},
+        "rule_based_multi_hop": {"top1": 0, "top3": 0, "abstain": 0},
+    }
+
     for _, row in cases_df.iterrows():
         case_name = row["case"]
         case_dir = cache_dir / case_name
@@ -229,25 +239,84 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None):
         if parsed is None:
             continue
 
+        truth = parsed["truth_service"]
+        evidence = [
+            Evidence(
+                kind="metric",
+                component=s["service"],
+                source=s["service"],
+                observed_value=s.get("value"),
+                baseline_value=s.get("baseline"),
+                z=s.get("zScore"),
+                payload=s,
+            )
+            for s in parsed["symptoms"]
+        ]
+
+        # 1. Bayesian
         verdict = diagnosis.diagnose(
             service=parsed["service"],
             symptoms=parsed["symptoms"],
             logs=[],
             topology=parsed["topology"],
         )
-
         candidates = verdict.get("candidates", {}) or {}
         top3 = [c for c, _ in sorted(candidates.items(), key=lambda kv: kv[1], reverse=True)][:3]
+        bay_match = verdict["rootCause"] == truth
+        bay_top3 = truth in top3
+        if bay_match:
+            engine_stats["bayesian_topological"]["top1"] += 1
+        if bay_top3:
+            engine_stats["bayesian_topological"]["top3"] += 1
+        if verdict.get("abstained"):
+            engine_stats["bayesian_topological"]["abstain"] += 1
+
+        # 2. Legacy Softmax
+        leg_cause, leg_conf, leg_cands = infer_root_cause_topological(
+            service=parsed["service"],
+            anomalies=parsed["symptoms"],
+            logs=[],
+            historical_matches=[],
+            topology=parsed["topology"],
+            nodes=list(parsed["topology"].keys()),
+        )
+        leg_top3 = [c for c, _ in sorted(leg_cands.items(), key=lambda kv: kv[1], reverse=True)][:3]
+        if leg_cause == truth:
+            engine_stats["legacy_softmax"]["top1"] += 1
+        if truth in leg_top3:
+            engine_stats["legacy_softmax"]["top3"] += 1
+
+        # 3. Rule-based (1-hop)
+        rb_res = rule_based_diagnose(parsed["service"], evidence, parsed["topology"])
+        rb_top3 = [c for c, _ in sorted(rb_res["candidates"].items(), key=lambda kv: kv[1], reverse=True)][:3]
+        if rb_res["rootCause"] == truth:
+            engine_stats["rule_based"]["top1"] += 1
+        if truth in rb_top3:
+            engine_stats["rule_based"]["top3"] += 1
+
+        # 4. Rule-based (multi-hop)
+        rb_multi = rule_based_multi_hop_diagnose(parsed["service"], evidence, parsed["topology"])
+        rb_multi_top3 = [c for c, _ in sorted(rb_multi["candidates"].items(), key=lambda kv: kv[1], reverse=True)][:3]
+        if rb_multi["rootCause"] == truth:
+            engine_stats["rule_based_multi_hop"]["top1"] += 1
+        if truth in rb_multi_top3:
+            engine_stats["rule_based_multi_hop"]["top3"] += 1
 
         results.append({
             "case": parsed["case"],
-            "truth": parsed["truth_service"],
+            "truth": truth,
             "predicted": verdict["rootCause"],
             "confidence": verdict["confidence"],
             "abstained": verdict["abstained"],
             "top3": top3,
-            "match": verdict["rootCause"] == parsed["truth_service"],
-            "top3_match": parsed["truth_service"] in top3,
+            "match": bay_match,
+            "top3_match": bay_top3,
+            "predictions": {
+                "bayesian": verdict["rootCause"],
+                "legacy": leg_cause,
+                "rule_based": rb_res["rootCause"],
+                "rule_based_multi_hop": rb_multi["rootCause"],
+            },
             "n_symptoms": parsed["n_significant"],
             "truth_fault": parsed["truth_fault"],
         })
@@ -256,10 +325,19 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None):
         return {"error": "no cases could be parsed", "results": []}
 
     n = len(results)
-    top1 = sum(1 for r in results if r["match"]) / n
-    top3_acc = sum(1 for r in results if r["top3_match"]) / n
-    abstain = sum(1 for r in results if r["abstained"]) / n
+    top1 = engine_stats["bayesian_topological"]["top1"] / n
+    top3_acc = engine_stats["bayesian_topological"]["top3"] / n
+    abstain = engine_stats["bayesian_topological"]["abstain"] / n
     avg_conf = sum(r["confidence"] for r in results) / n
+
+    per_engine = {
+        name: {
+            "top1_accuracy": s["top1"] / n,
+            "top3_accuracy": s["top3"] / n,
+            "abstention_rate": s["abstain"] / n,
+        }
+        for name, s in engine_stats.items()
+    }
 
     return {
         "suite": suite,
@@ -269,5 +347,6 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None):
         "top3_accuracy": top3_acc,
         "abstention_rate": abstain,
         "avg_confidence": avg_conf,
+        "per_engine": per_engine,
         "results": results,
     }

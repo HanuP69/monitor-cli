@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from nexus_core import calibration, generator
-from nexus_core.baseline import rule_based_diagnose
+from nexus_core.baseline import rule_based_diagnose, rule_based_multi_hop_diagnose
 from nexus_core.diagnosis import infer_root_cause_topological
 from nexus_core.engine import DISTRIBUTIONS, Evidence, diagnose
 
@@ -119,6 +119,10 @@ def run_rule_based(scenario, evidence: Sequence[Evidence]) -> dict[str, Any]:
     return rule_based_diagnose(scenario.service, evidence, scenario.topology)
 
 
+def run_rule_multi_hop(scenario, evidence: Sequence[Evidence]) -> dict[str, Any]:
+    return rule_based_multi_hop_diagnose(scenario.service, evidence, scenario.topology)
+
+
 def run_bayesian(scenario, evidence: Sequence[Evidence]) -> dict[str, Any]:
     verdict = diagnose(scenario.service, evidence, scenario.topology)
     return {
@@ -133,6 +137,7 @@ def run_bayesian(scenario, evidence: Sequence[Evidence]) -> dict[str, Any]:
 ENGINES: dict[str, Callable[[Any, Sequence[Evidence]], dict[str, Any]]] = {
     "legacy_softmax": run_legacy,
     "rule_based": run_rule_based,
+    "rule_based_multi_hop": run_rule_multi_hop,
     "bayesian_topological": run_bayesian,
 }
 
@@ -432,6 +437,7 @@ class Report:
     renaming: dict[str, Any] = field(default_factory=dict)
     rag: dict[str, Any] = field(default_factory=dict)
     sensitivity: list[dict[str, Any]] = field(default_factory=list)
+    log_ablation: dict[str, dict[str, Any]] = field(default_factory=dict)
     duration_seconds: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
@@ -447,6 +453,7 @@ class Report:
             "renaming": self.renaming,
             "rag": self.rag,
             "sensitivity": self.sensitivity,
+            "log_ablation": self.log_ablation,
             "duration_seconds": self.duration_seconds,
         }
 
@@ -496,6 +503,26 @@ def run(
                 identifier=scenario.id,
             ))
         report.engines[name] = calibration.summarise(predictions, space)
+
+    # --- Log-stripped ablation: measure how much logs help each engine ---
+    log_stripped: dict[str, dict[str, Any]] = {}
+    for name, engine in ENGINES.items():
+        predictions = []
+        for scenario in heldout:
+            evidence = [e for e in to_evidence(scenario) if e.kind != "log"]
+            try:
+                verdict = engine(scenario, evidence)
+            except Exception as exc:  # pragma: no cover
+                verdict = {"rootCause": None, "confidence": 0.0, "candidates": {},
+                           "abstained": True, "abstainReason": str(exc)}
+            predictions.append(calibration.Prediction(
+                candidates=verdict.get("candidates") or {},
+                truth=scenario.root_cause,
+                abstained=bool(verdict.get("abstained")),
+                identifier=scenario.id,
+            ))
+        log_stripped[name] = calibration.summarise(predictions, space)
+    report.log_ablation = log_stripped
 
     if sensitivity:
         report.sensitivity = run_sensitivity(heldout, topology)
@@ -598,11 +625,11 @@ def render(report: Report) -> str:
     lines.append("")
 
     lines.append("  ABLATION: the value of the causal model")
-    baseline = report.engines.get("rule_based", {})
+    baseline = report.engines.get("rule_based_multi_hop", report.engines.get("rule_based", {}))
     engine = report.engines.get("bayesian_topological", {})
     if baseline and engine:
         gap = engine["top1_accuracy"] - baseline["top1_accuracy"]
-        lines.append(f"    the causal model beats the magnitude heuristic by {gap:+.1%} top-1")
+        lines.append(f"    the causal model beats the multi-hop baseline by {gap:+.1%} top-1")
         lines.append(f"    and its Brier score is "
                      f"{engine['brier_score'] - baseline['brier_score']:+.3f} "
                      "(lower is better)")
@@ -633,6 +660,22 @@ def render(report: Report) -> str:
                 f"    {row['perturbation']:+.0%}          "
                 f"{row['top1_accuracy']:>9.1%}"
                 f"{row['abstention_rate']:>10.1%}"
+            )
+        lines.append("")
+
+    if report.log_ablation:
+        lines.append("  LOG ABLATION: accuracy with and without log evidence")
+        lines.append(f"    {'ENGINE':<24}{'WITH LOGS':>10}{'NO LOGS':>10}{'DELTA':>8}")
+        lines.append("    " + "-" * 52)
+        for name in report.engines:
+            with_logs = report.engines[name]["top1_accuracy"]
+            without_logs = report.log_ablation.get(name, {}).get("top1_accuracy", 0.0)
+            delta = with_logs - without_logs
+            lines.append(
+                f"    {name:<24}"
+                f"{with_logs:>9.1%}"
+                f"{without_logs:>10.1%}"
+                f"{delta:>+8.1%}"
             )
         lines.append("")
 

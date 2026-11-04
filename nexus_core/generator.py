@@ -250,10 +250,18 @@ def generate(
 
         rng.shuffle(evidence)
 
+        # Logs come from affected components across the propagation chain.
+        # In a real incident the root component's logs are mixed with
+        # victim timeout/retry logs — so the log stream carries realistic
+        # multi-service evidence rather than exclusively naming the root cause.
         logs = [
-            f"[ERROR] {root_cause}: {fault} condition detected",
+            f"[ERROR] {root_cause}: anomalous {rng.choice(primary)} observed",
             f"[WARN] {root_cause}: degraded, {int(severity * 100)} percent of nominal",
         ]
+        for component in downstream:
+            logs.append(
+                f"[WARN] {component}: elevated {rng.choice(secondary)} from upstream dependency"
+            )
 
         # The reported service is the one closest to the edge that saw it.
         reported = downstream[0] if downstream else root_cause

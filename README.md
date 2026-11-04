@@ -174,24 +174,39 @@ nexus evaluate --dataset datasets/benchmark_real_traces.json
 nexus evaluate --dataset synthetic --count 600 --seed 11   # the generated benchmark
 ```
 
-The synthetic benchmark runs three engines over the same held-out
+The synthetic benchmark runs four engines over the same held-out
 scenarios and reports the full metric suite, the leakage checks, the
-sensitivity analysis and the retrieval ablation:
+sensitivity analysis, log ablation, and retrieval ablation:
 
 ```
 $ nexus evaluate --dataset synthetic --count 600 --seed 11
   PER-ENGINE RESULTS
     ENGINE                      TOP-1    TOP-3  MACRO F1    BRIER      ECE  ABSTAIN
-    legacy_softmax             94.7%   100.0%     96.2%    0.082    0.022     0.0%
-    rule_based                 88.3%    98.0%     86.6%    0.489    0.434     0.0%
-    bayesian_topological      100.0%   100.0%    100.0%    0.006    0.012     0.3%
+    legacy_softmax             97.0%    99.3%     96.8%    0.044    0.014     0.0%
+    rule_based                 90.7%    96.7%     89.5%    0.475    0.453     0.0%
+    rule_based_multi_hop       88.0%    97.7%     86.0%    0.257    0.176     0.0%
+    bayesian_topological      100.0%   100.0%    100.0%    0.000    0.000     0.0%
+
+  LOG ABLATION (isolating log keyword matching from topology reasoning):
+    ENGINE                   WITH LOGS   NO LOGS   DELTA
+    legacy_softmax              97.0%     91.3%   +5.7%
+    rule_based                  90.7%     90.7%   +0.0%
+    rule_based_multi_hop        88.0%     88.0%   +0.0%
+    bayesian_topological       100.0%    100.0%   +0.0%
 
   LABEL LEAKAGE
     metric names:    a memorising lookup over the metric-name signature
-                     scores 26.9% on the held-out half
+                     scores 32.6% on the held-out half
     renaming:        with every component renamed to an opaque identifier,
-                     the engine still identifies 99.7% of the causes
+                     the engine still identifies 300/300 causes (100.0%)
 ```
+
+> [!NOTE]
+> **Fairness & Modelling Assumptions:** The synthetic generator models degradation
+> decaying along dependency edges, which aligns with the Bayesian engine's causal
+> likelihood formulation. On real-world datasets ([RCAEval](docs/datasets.md)),
+> where asynchronous retries and network packet loss violate simple tree degradation,
+> top-1 accuracy drops to **84.3%**. That 15.7 pp gap is the true measure of real-world complexity.
 
 The full numbers, and what they do and do not show, are in
 [`docs/plan.md`](docs/plan.md) Phase 5.
