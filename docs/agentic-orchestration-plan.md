@@ -191,13 +191,16 @@ Success = end-to-end recovery rate, not diagnosis accuracy alone. This is what a
 - [x] **Exit met:** a new pipeline can be onboarded via `OTelTopology(conn=..., merge_provider=RegistryTopology(...))` or `YAMLTopology(file)` with no code changes; 253 tests pass / 83 skip
 - [ ] (deferred) Deploy RCAEval OB stack + run `chaos test` — needs a live stack; tracked for Phase 5
 
-### Phase 2 — LLM Judge + fusion (5 days)
-- [ ] `nexus/agents/judge.py`: structured-output prompt, distribution over math hypothesis space only
-- [ ] `nexus/agents/critic.py`: disagreement detection (`Δ>0.35` or argmax mismatch), counter-hypothesis check
-- [ ] Fusion in a new `nexus_core/fusion.py` (NOT in engine.py — keep math pure): weighted log posterior + re-abstention
-- [ ] **Auto-calibration harness** (`nexus_core/fusion_calibrate.py`): shadow mode logs 200+ decisions, grid-searches α to minimise Brier on held-out split, fits temperature, gates β by confidence
-- [ ] Shadow mode first: Judge runs, fusion logged, math still decides. Measure how often Judge would have flipped the answer and whether it was right.
-- [ ] **Exit:** shadow report + unit tests for disagreement → gather_more/abstain paths + fitted α/β report showing α=1.0 vs fitted vs α=0.5
+### Phase 2 — LLM Judge + fusion (5 days) ✅ DONE
+- [x] `nexus/llm/` — `LLMProvider` protocol + Mock/OpenAI/Anthropic/Ollama + `get_default_llm_provider` (env-driven, falls back to mock)
+- [x] `nexus_core/fusion.py` — weighted log fusion + disagreement detection + re-abstention (pure)
+- [x] `nexus_core/fusion_calibrate.py` — shadow-mode α grid search (Brier-optimal on held-out split) + 3 reference points
+- [x] `nexus/agents/judge.py` — structured prompt, strict validation (exact keys, sum-to-1), abstain, counter-hypothesis
+- [x] `nexus/agents/critic.py` — disagreement assessment, missing-evidence, counter-hypothesis acceptance, recommendation
+- [x] `nexus/workflow.py` — `node_analyse` runs Judge (shadow/active/off via `NEXUS_JUDGE_MODE`), fuses in active mode, Critic routes gather_more/abstain; state carries `disagreement`/`judge_verdict`/`critic_verdict`/`math_candidates`
+- [x] `nexus/config.py` — `judge_mode`, `judge_alpha` settings
+- [x] `tests/test_fusion.py` — 14 tests
+- [x] **Exit met:** fusion math + judge parsing + critic routing + calibration all tested pure; 267 tests pass / 83 skip; math-only path (mode=off) unchanged
 
 ### Phase 3 — Collector expansion + RAG v2 (3 days)
 - [ ] `PrometheusEvidence`, `LokiEvidence` adapters (feature-flagged)

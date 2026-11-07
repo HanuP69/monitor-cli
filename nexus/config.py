@@ -148,6 +148,17 @@ class Settings:
         default_factory=lambda: _env_bool("NEXUS_PGVECTOR_REQUIRED", False)
     )
 
+    # --- agentic orchestration --------------------------------------------
+    # shadow: run the LLM Judge and log fusion, but math still decides.
+    # active: fused posterior decides (Judge can force gather_more/abstain).
+    # off:    math only, no LLM calls.
+    judge_mode: str = field(
+        default_factory=lambda: _env("NEXUS_JUDGE_MODE", "shadow")
+    )
+    judge_alpha: float = field(
+        default_factory=lambda: float(_env("NEXUS_JUDGE_ALPHA", "0.70"))
+    )
+
 
 def get_settings() -> Settings:
     """Return the current settings.

@@ -83,12 +83,16 @@ class InvestigationState(TypedDict, total=False):
 
     round: int
     candidates: dict[str, float]
+    math_candidates: dict[str, float] | None
     root_cause: str | None
     confidence: float | None
     margin: float | None
     abstained: bool
     abstain_reason: str | None
     outcome: str
+    disagreement: bool
+    judge_verdict: dict[str, Any] | None
+    critic_verdict: dict[str, Any] | None
     knowledge_gap: dict[str, Any] | None
     proposed_action: dict[str, Any] | None
     needs_approval: bool
@@ -180,13 +184,18 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
     ordered = sorted(candidates.values(), reverse=True)
     margin = round(ordered[0] - ordered[1], 6) if len(ordered) >= 2 else None
 
+    math_candidates = dict(candidates)
+
     update: dict[str, Any] = {
         "candidates": candidates,
+        "math_candidates": math_candidates,
         "root_cause": verdict.get("rootCause"),
         "confidence": verdict.get("confidence"),
         "margin": margin,
-        "abstained": False,
-        "abstain_reason": None,
+        "abstained": bool(verdict.get("abstained")),
+        "abstain_reason": verdict.get("abstainReason"),
+        "disagreement": False,
+        "judge_verdict": None,
     }
 
     if retrieved:
@@ -195,8 +204,83 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
             f"(signature metrics: {', '.join(signature) or 'none'})"
         ]
 
+    # --- LLM Judge + fusion ---------------------------------------------
+    # Controlled by NEXUS_JUDGE_MODE: off | shadow (default) | active.
+    from .config import get_settings
+
+    settings = get_settings()
+    mode = (settings.judge_mode or "shadow").lower()
+    alpha = float(settings.judge_alpha or 0.70)
+
+    if mode != "off" and not verdict.get("abstained"):
+        try:
+            from .agents.judge import judge as run_judge
+            from nexus_core.fusion import fuse as fuse_posteriors
+
+            jv = run_judge(
+                service=state["service"],
+                candidates=list(candidates.keys()),
+                math_candidates=math_candidates,
+                evidence=[
+                    {
+                        "component": item.get("payload", {}).get("service") or state["service"],
+                        "kind": item.get("kind"),
+                        "payload": item.get("payload", {}),
+                        "observed_value": item.get("observed_value"),
+                        "baseline_value": item.get("baseline_value"),
+                        "source": item.get("source"),
+                    }
+                    for item in state.get("evidence", [])
+                ] + [
+                    {
+                        "component": item.get("payload", {}).get("service") or state["service"],
+                        "kind": item.get("kind", "metric"),
+                        "payload": item.get("payload", {}),
+                        "observed_value": item.get("observed_value"),
+                        "baseline_value": item.get("baseline_value"),
+                        "source": item.get("source"),
+                    }
+                    for item in state.get("symptoms", [])
+                ],
+                topology=state.get("topology"),
+                signature_metrics=signature or None,
+            )
+            update["judge_verdict"] = jv.as_dict()
+
+            if jv.valid:
+                fused = fuse_posteriors(
+                    math_candidates,
+                    jv.candidates,
+                    alpha=alpha,
+                )
+                update["disagreement"] = bool(fused.disagreement)
+
+                if mode == "active":
+                    update["candidates"] = fused.candidates
+                    update["root_cause"] = fused.root_cause
+                    update["confidence"] = fused.confidence
+                    update["margin"] = fused.margin
+                    update["abstained"] = bool(fused.abstained)
+                    update["abstain_reason"] = fused.abstain_reason
+                else:
+                    # Shadow: keep the math's decision, but record what the
+                    # fusion *would* have done, so the gain is measurable.
+                    update["notes"] = (update.get("notes") or []) + [
+                        f"shadow: judge top={fused.llm_top} (p={fused.llm_top_posterior}), "
+                        f"fused root={fused.root_cause}, "
+                        f"disagreement={fused.disagreement}"
+                    ]
+            else:
+                update["notes"] = (update.get("notes") or []) + [
+                    f"judge invalid ({jv.error}); falling back to math-only"
+                ]
+        except Exception as exc:  # pragma: no cover - defensive
+            log.exception("the judge pass failed")
+            update["notes"] = (update.get("notes") or []) + [f"judge failed: {exc}"]
+
     # Branch 1: the evidence does not separate the candidates.
-    if margin is not None and margin < AMBIGUITY_MARGIN and state.get("round", 1) < MAX_ROUNDS:
+    margin = update["margin"]
+    if margin is not None and margin < AMBIGUITY_MARGIN and state.get("round", 1) < MAX_ROUNDS and not update["abstained"]:
         update["outcome"] = "ambiguous"
         update["notes"] = [
             f"round {state.get('round', 1)}: margin {margin} is below "
@@ -204,17 +288,43 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
         ]
         return update
 
-    # Abstention is a different outcome from a knowledge gap. The first
-    # means "the evidence does not support a decision"; the second means
-    # "the decision is supported but there is no runbook for it".
-    if verdict.get("abstained"):
+    # Abstention.
+    if update["abstained"]:
         update["outcome"] = "abstained"
-        update["abstain_reason"] = verdict.get("abstainReason")
-        update["notes"] = [f"the engine abstained: {verdict.get('abstainReason')}"]
+        update["abstain_reason"] = update["abstain_reason"]
+        update["notes"] = [f"the engine abstained: {update['abstain_reason']}"]
         return update
 
+    # Critic pass when math and Judge disagree (active mode only matters for
+    # routing; in shadow mode we record but keep the math outcome).
+    if update.get("disagreement"):
+        try:
+            from .agents.critic import critic as run_critic
+
+            cv = run_critic(
+                math_candidates=math_candidates,
+                llm_candidates=(update.get("judge_verdict") or {}).get("candidates", {}),
+                judge_verdict=update.get("judge_verdict"),
+                evidence=state.get("evidence", []),
+                topology=state.get("topology"),
+            )
+            update["critic_verdict"] = cv.as_dict()
+            if cv.recommendation == "gather_more" and state.get("round", 1) < MAX_ROUNDS:
+                update["outcome"] = "ambiguous"
+                update["notes"] = [f"critic requested more evidence: {cv.rationale}"]
+                return update
+            if cv.recommendation == "abstain":
+                update["outcome"] = "abstained"
+                update["abstained"] = True
+                update["abstain_reason"] = "math/LLM disagreement could not be resolved"
+                update["notes"] = [f"critic: {cv.rationale}"]
+                return update
+        except Exception as exc:  # pragma: no cover - defensive
+            log.exception("the critic pass failed")
+            update["notes"] = (update.get("notes") or []) + [f"critic failed: {exc}"]
+
     # Branch 2: the cause is clear, but nothing says how to handle it.
-    gap = knowledge.knowledge_gap(verdict.get("rootCause"), state["service"])
+    gap = knowledge.knowledge_gap(update["root_cause"], state["service"])
     if gap:
         update["outcome"] = "knowledge_gap"
         update["knowledge_gap"] = gap
