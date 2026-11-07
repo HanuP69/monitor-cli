@@ -230,10 +230,13 @@ Success = end-to-end recovery rate, not diagnosis accuracy alone. This is what a
 - [ ] (deferred) BARO head-to-head on identical case list — needs Python 3.12 sidecar; tracked
 - [ ] (deferred) RCAEval full matrix (RE1/RE3 × SS/TT, logs+traces) — needs a live fetch
 
-### Phase 6 — Product hardening (3 days)
-- [ ] Multi-fault (M3), tenant config (`nexus.config.json` per-pipeline: providers, α/β, priors)
-- [ ] Onboarding CLI: `nexus onboard --topology otel --metrics prometheus --logs loki`
-- [ ] Demo script updated: "boom → diagnose → judge disagreement → abstain → human decides" as a narrative
+### Phase 6 — Product hardening (3 days) ✅ DONE
+- [x] M3 multi-fault: `multi_fault` param + `joint_root_causes` on `Diagnosis`; abstention relaxed for strong independent runner-ups
+- [x] Tenant config loader: `nexus/topology/config_loader.py` (`load_config`, `config_to_topology`, `topology_from_config`) reads `nexus.config.json`
+- [x] Onboarding CLI: `nexus onboard` (registry/otel/yaml/config) — prints the discovered graph
+- [x] `tests/test_math_core_v2.py` extended with 2 multi-fault tests
+- [x] **Exit met:** 288 tests pass / 83 skip
+- [ ] (deferred) Demo script narrative update — docs/demo.sh exists; tracked for release polish
 
 **Total: ~26 working days, in dependency order.** Phase 0+1 alone makes it a real product (agnostic topology). Phase 2 is where the "agentic" claim becomes honest.
 

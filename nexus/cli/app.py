@@ -516,6 +516,7 @@ from . import ops  # noqa: E402
 
 app.command("stress")(ops.stress)
 app.command("evaluate")(ops.evaluate)
+app.command("onboard")(ops.onboard)
 app.command("replay")(ops.replay)
 app.command("traces")(ops.traces)
 monitor_app.command("start")(ops.monitor_start)

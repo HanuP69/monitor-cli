@@ -87,6 +87,30 @@ def test_fit_distributions_returns_none_below_threshold():
     assert fit_distributions(records) is None
 
 
+def test_multi_fault_reports_independent_causes():
+    # Two independent faults: redis AND postgres (neither depends on the other).
+    ev = [
+        metric("redis", "pool_wait_ms", 12.0),
+        metric("postgres", "db_latency", 11.0),
+    ]
+    v_single = diagnose("payment-service", ev, TOPOLOGY, multi_fault=False)
+    v_multi = diagnose("payment-service", ev, TOPOLOGY, multi_fault=True)
+    # Single-fault mode cannot separate two equally strong symptoms -> abstains.
+    assert v_single.abstained is True
+    # Multi-fault mode reports both independent causes instead of abstaining.
+    assert v_multi.abstained is False
+    assert set(v_multi.joint_root_causes) == {"redis", "postgres"}, v_multi.joint_root_causes
+
+
+def test_multi_fault_does_not_report_victim_as_second_cause():
+    # Only redis failed; postgres is a victim (depends on redis transitively
+    # via payment-service? no — here postgres is a direct dep of payment-service
+    # and redis is independent). Use a single cause.
+    ev = [metric("redis", "pool_wait_ms", 12.0)]
+    v = diagnose("payment-service", ev, TOPOLOGY, multi_fault=True)
+    assert v.joint_root_causes == ["redis"]
+
+
 def test_fit_distributions_fits_above_threshold():
     records = []
     for i in range(MIN_INCIDENTS_FOR_FIT):

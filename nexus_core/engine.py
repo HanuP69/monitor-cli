@@ -281,6 +281,7 @@ class Diagnosis:
     abstain_reason: str | None = None
     margin: float | None = None
     method: str = "bayesian_topological"
+    joint_root_causes: list[str] = field(default_factory=list)
     # Per-group contribution, for the explanation.
     contributions: list[dict[str, Any]] = field(default_factory=list)
     explanation: str = ""
@@ -296,6 +297,7 @@ class Diagnosis:
             "abstainReason": self.abstain_reason,
             "margin": self.margin,
             "method": self.method,
+            "jointRootCauses": self.joint_root_causes,
             "contributions": self.contributions,
             "explanation": self.explanation,
         }
@@ -425,6 +427,7 @@ def diagnose(
     detected_at: datetime | None = None,
     temporal_decay: float = 0.0,
     direction_aware: bool = True,
+    multi_fault: bool = False,
 ) -> Diagnosis:
     """Diagnose an incident from its evidence.
 
@@ -625,13 +628,26 @@ def diagnose(
     abstained = False
     reason = None
 
+    # In multi-fault mode a small margin between the top two can indicate two
+    # independent faults rather than ambiguity, so the margin check is
+    # relaxed when the runner-up is strong and independent.
+    relax_margin = False
+    if multi_fault and len(ordered) >= 2:
+        second, second_p = ordered[1]
+        if (
+            second_p >= 0.15
+            and second not in transitive_dependencies(top, topology, cache)
+            and top not in transitive_dependencies(second, topology, cache)
+        ):
+            relax_margin = True
+
     if top_posterior < abstain_floor:
         abstained = True
         reason = (
             f"the leading hypothesis is only {top_posterior:.1%} confident, "
             f"below the {abstain_floor:.0%} floor"
         )
-    elif margin is not None and margin < abstain_margin:
+    elif (margin is not None and margin < abstain_margin and not relax_margin):
         abstained = True
         reason = (
             f"the evidence does not separate the top two hypotheses "
@@ -647,6 +663,22 @@ def diagnose(
     if abstained:
         explanation = f"{explanation}; abstained: {reason}"
 
+    # M3: multi-fault. When enabled, a strong independent runner-up is
+    # reported alongside the top cause. The two must not be in each
+    # other's dependency closure, otherwise the second is a victim of the
+    # first rather than a separate fault.
+    joint: list[str] = []
+    if not abstained:
+        joint.append(top)
+        if multi_fault and len(ordered) >= 2:
+            second, second_p = ordered[1]
+            if (
+                second_p >= 0.15
+                and second not in transitive_dependencies(top, topology, cache)
+                and top not in transitive_dependencies(second, topology, cache)
+            ):
+                joint.append(second)
+
     return Diagnosis(
         root_cause=None if abstained else top,
         confidence=round(top_posterior, 6),
@@ -658,4 +690,5 @@ def diagnose(
         margin=margin,
         contributions=contributions.get(top, []),
         explanation=explanation,
+        joint_root_causes=joint,
     )

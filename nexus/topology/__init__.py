@@ -16,6 +16,11 @@ shape. The reasoning layer never changes.
 
 from __future__ import annotations
 
+from .config_loader import (
+    config_to_topology,
+    load_config,
+    topology_from_config,
+)
 from .provider import (
     OTelTopology,
     RegistryTopology,
@@ -34,4 +39,7 @@ __all__ = [
     "OTelTopology",
     "YAMLTopology",
     "get_default_topology_provider",
+    "load_config",
+    "config_to_topology",
+    "topology_from_config",
 ]

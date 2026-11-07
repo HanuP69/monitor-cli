@@ -1002,3 +1002,46 @@ def traces(
                 f"   {event.get('ts')}  {str(event.get('level')):<5} "
                 f"{event.get('service'):<20} {event.get('event_code') or '-'}"
             )
+
+
+# ---------------------------------------------------------------------------
+# onboard
+# ---------------------------------------------------------------------------
+
+def onboard(
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to nexus.config.json."),
+    topology: Optional[str] = typer.Option(None, "--topology", help="Topology provider: registry | otel | yaml | config."),
+    yaml_file: Optional[Path] = typer.Option(None, "--yaml", help="YAML/JSON topology file."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Onboard a pipeline: discover its topology and report it."""
+    from ..topology import RegistryTopology, StaticTopology, YAMLTopology, topology_from_config
+    from ..topology.provider import OTelTopology
+
+    if yaml_file is not None:
+        provider = YAMLTopology(yaml_file)
+    elif config is not None:
+        provider = topology_from_config(config)
+    elif topology == "otel":
+        provider = OTelTopology()
+    else:
+        provider = RegistryTopology()
+
+    topo = provider.get_topology()
+    services = provider.get_services()
+
+    if as_json:
+        render.emit({"provenance": provider.provenance, "topology": topo,
+                     "services": [s.id for s in services]}, True)
+        return
+
+    render.banner("NEXUS // ONBOARD", "provider: " + provider.provenance)
+    render.note("SERVICES: " + str(len(services)))
+    render.note("EDGES:    " + str(sum(len(v) for v in topo.values())))
+    render.section("TOPOLOGY")
+    for node in sorted(topo):
+        deps = topo[node]
+        render.note("  " + node + " -> " + (", ".join(deps) if deps else "(none)"))
+    render.note("")
+    render.note("The reasoning layer (nexus_core.engine.diagnose) is unchanged.")
+    render.note("Point the monitor and the worker at this stack to complete onboarding.")
