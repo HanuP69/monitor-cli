@@ -139,6 +139,7 @@ def evaluate(
     count: int = typer.Option(400, "--count", "-c", help="Scenarios to generate for the synthetic benchmark."),
     seed: int = typer.Option(0, "--seed", help="Generator seed."),
     amplify: float = typer.Option(0.0, "--amplify", help="Fraction of scenarios where a victim looks worse than the cause."),
+    regime: str = typer.Option("decay", "--regime", help="Synthetic regime: decay | retry_storm | packet_loss."),
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """Evaluate the diagnosis engine against a labelled dataset.
@@ -154,7 +155,7 @@ def evaluate(
     from .. import evaluate as evaluate_mod
 
     if dataset is not None and str(dataset).lower().startswith("synthetic"):
-        _evaluate_synthetic(count=count, seed=seed, amplify=amplify, as_json=as_json)
+        _evaluate_synthetic(count=count, seed=seed, amplify=amplify, regime=regime, as_json=as_json)
         return
 
     if dataset is not None and str(dataset).lower().startswith("rcaeval"):
@@ -239,10 +240,17 @@ def _evaluate_rcaeval(
     print("  RCAEval  [" + result["suite"] + "-" + result["system"].upper() + "]  "
           "n=" + str(result["n_cases"]) + "  EXTERNAL (RCAEval, MIT licence)")
     print("=" * 78)
-    print("  Top-1 accuracy:      " + "{:.1%}".format(result["top1_accuracy"]))
+    print("  Top-1 accuracy:      " + "{:.1%}".format(result["top1_accuracy"]) +
+          "  (Wilson 95% CI: {:.1%} - {:.1%})".format(result["top1_wilson_ci"][0], result["top1_wilson_ci"][1]))
     print("  Top-3 accuracy:      " + "{:.1%}".format(result["top3_accuracy"]))
     print("  Abstention rate:     " + "{:.1%}".format(result["abstention_rate"]))
     print("  Avg confidence:      " + "{:.3f}".format(result["avg_confidence"]))
+    if result.get("per_fault"):
+        print()
+        print("  Per-fault breakdown:")
+        for fault, stats in result["per_fault"].items():
+            print("    {:12s} top1={:.1%}  top3={:.1%}  n={}".format(
+                fault, stats["top1_accuracy"], stats["top3_accuracy"], stats["n"]))
     print()
 
     for r in result["results"][:20]:
@@ -259,11 +267,11 @@ def _evaluate_rcaeval(
     print("  diagnosis; the label is used only to score the result.")
 
 
-def _evaluate_synthetic(count: int, seed: int, amplify: float, as_json: bool) -> None:
+def _evaluate_synthetic(count: int, seed: int, amplify: float, regime: str, as_json: bool) -> None:
     """The synthetic benchmark."""
     from .. import bench
 
-    report = bench.run(count=count, seed=seed, amplify_rate=amplify)
+    report = bench.run(count=count, seed=seed, amplify_rate=amplify, regime=regime)
 
     if as_json:
         render.emit(report.as_dict(), True)

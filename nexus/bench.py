@@ -427,6 +427,7 @@ class Report:
     dataset: str = "synthetic"
     provenance: str = "SYNTHETIC"
     topology_provenance: str = "FIXTURE"
+    regime: str = "decay"
     count: int = 0
     seed: int = 0
     amplify_rate: float = 0.0
@@ -444,6 +445,7 @@ class Report:
             "dataset": self.dataset,
             "provenance": self.provenance,
             "topology_provenance": self.topology_provenance,
+            "regime": self.regime,
             "count": self.count,
             "seed": self.seed,
             "amplify_rate": self.amplify_rate,
@@ -466,6 +468,7 @@ def run(
     sensitivity: bool = True,
     rag: bool = True,
     topology_provenance: str = "FIXTURE",
+    regime: str = "decay",
 ) -> Report:
     """Run the whole comparison.
 
@@ -480,14 +483,15 @@ def run(
     # The training half is generated from one seed and the scored half from
     # another. Nothing is fitted, so this is a data split rather than a
     # tuning split — but it is reported as held out.
-    training = generator.generate(topology, count=count // 2, seed=seed, amplify_rate=amplify_rate)
-    heldout = generator.generate(topology, count=count // 2, seed=seed + 1000, amplify_rate=amplify_rate)
+    training = generator.generate(topology, count=count // 2, seed=seed, amplify_rate=amplify_rate, regime=regime)
+    heldout = generator.generate(topology, count=count // 2, seed=seed + 1000, amplify_rate=amplify_rate, regime=regime)
 
     report = Report(
         count=len(heldout),
         seed=seed,
         amplify_rate=amplify_rate,
         topology_provenance=topology_provenance,
+        regime=regime,
         leakage=metric_name_leakage(heldout),
         component_leakage=component_leakage(heldout),
     )
@@ -604,6 +608,7 @@ def render(report: Report) -> str:
     lines.append(f"  DATASET:          {report.dataset}  [{report.provenance}]")
     lines.append(f"  TOPOLOGY:         {report.topology_provenance} "
                  "(FIXTURE = the demo graph, not a live pipeline)")
+    lines.append(f"  REGIME:           {report.regime}")
     lines.append(f"  SCORED SCENARIOS: {report.count}  (held out: a different generator seed)")
     lines.append(f"  AMPLIFICATION:    {report.amplify_rate:.0%} of scenarios have a victim that looks "
                  "worse than the cause")

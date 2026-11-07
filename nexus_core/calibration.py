@@ -252,6 +252,21 @@ def abstention_stats(predictions: Sequence[Prediction]) -> dict[str, Any]:
 # Summary
 # ---------------------------------------------------------------------------
 
+def wilson_interval(hits: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    """Wilson score interval for a binomial proportion.
+
+    Returns (lower, upper) at ~95% confidence by default. Used for
+    reporting accuracy on a finite case set honestly.
+    """
+    if n <= 0:
+        return (0.0, 1.0)
+    p = hits / n
+    denom = 1.0 + z * z / n
+    centre = p + z * z / (2 * n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return ((centre - half) / denom, (centre + half) / denom)
+
+
 def summarise(
     predictions: Sequence[Prediction],
     space: Sequence[str] | None = None,
@@ -259,9 +274,12 @@ def summarise(
 ) -> dict[str, Any]:
     """Every metric for one engine, in one place."""
     error, diagram = expected_calibration_error(predictions, bins)
+    hits = sum(1 for p in predictions if p.correct)
+    ci_low, ci_high = wilson_interval(hits, len(predictions))
     return {
         "count": len(predictions),
         "top1_accuracy": top_k_accuracy(predictions, 1),
+        "top1_wilson_ci": [round(ci_low, 4), round(ci_high, 4)],
         "top3_recall": top_k_accuracy(predictions, 3),
         "macro_f1": macro_f1(predictions),
         "brier_score": brier_score(predictions, space),

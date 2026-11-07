@@ -144,7 +144,34 @@ def parse_case(case_dir, case_row, topology):
             "zScore": z,
         })
 
-    if not symptoms:
+    # Logs, when present (RE2/RE3). We take the lines emitted in the fault
+    # window and keep those that mention an anomalous keyword, so the log
+    # evidence is a signal rather than noise.
+    logs: list[str] = []
+    logs_path = case_dir / "logs.parquet"
+    if logs_path.exists():
+        try:
+            l_df = pd.read_parquet(logs_path)
+            time_col = "time" if "time" in l_df.columns else l_df.columns[0]
+            fault_logs = l_df[l_df[time_col] >= inject_t]
+            keywords = ("error", "fail", "timeout", "refuse", "oom", "slow", "exhaust")
+            for _, lrow in fault_logs.iterrows():
+                msg = None
+                for c in l_df.columns:
+                    if c == time_col:
+                        continue
+                    v = lrow[c]
+                    if isinstance(v, str) and v.strip():
+                        msg = v.strip()
+                        break
+                if msg and any(k in msg.lower() for k in keywords):
+                    logs.append(msg)
+                    if len(logs) >= 5:
+                        break
+        except Exception:
+            logs = []
+
+    if not symptoms and not logs:
         return None
 
     return {
@@ -153,10 +180,12 @@ def parse_case(case_dir, case_row, topology):
         "truth_service": case_row["root_cause_service"],
         "truth_fault": case_row["fault"],
         "symptoms": symptoms,
+        "logs": logs,
         "topology": topology,
         "inject_time": inject_t,
         "n_metrics": len(m_df.columns) - 1,
         "n_significant": len(symptoms),
+        "has_logs": bool(logs),
     }
 
 
@@ -228,6 +257,7 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         "rule_based": {"top1": 0, "top3": 0, "abstain": 0},
         "rule_based_multi_hop": {"top1": 0, "top3": 0, "abstain": 0},
     }
+    per_fault: dict[str, dict[str, int]] = {}
 
     for _, row in cases_df.iterrows():
         case_name = row["case"]
@@ -257,7 +287,7 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         verdict = diagnosis.diagnose(
             service=parsed["service"],
             symptoms=parsed["symptoms"],
-            logs=[],
+            logs=parsed.get("logs", []),
             topology=parsed["topology"],
         )
         candidates = verdict.get("candidates", {}) or {}
@@ -302,6 +332,14 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         if truth in rb_multi_top3:
             engine_stats["rule_based_multi_hop"]["top3"] += 1
 
+        fault = parsed.get("truth_fault", "unknown")
+        per_fault.setdefault(fault, {"n": 0, "top1": 0, "top3": 0})
+        per_fault[fault]["n"] += 1
+        if bay_match:
+            per_fault[fault]["top1"] += 1
+        if bay_top3:
+            per_fault[fault]["top3"] += 1
+
         results.append({
             "case": parsed["case"],
             "truth": truth,
@@ -319,6 +357,7 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
             },
             "n_symptoms": parsed["n_significant"],
             "truth_fault": parsed["truth_fault"],
+            "has_logs": parsed.get("has_logs", False),
         })
 
     if not results:
@@ -330,6 +369,10 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
     abstain = engine_stats["bayesian_topological"]["abstain"] / n
     avg_conf = sum(r["confidence"] for r in results) / n
 
+    from nexus_core.calibration import wilson_interval
+
+    ci_low, ci_high = wilson_interval(engine_stats["bayesian_topological"]["top1"], n)
+
     per_engine = {
         name: {
             "top1_accuracy": s["top1"] / n,
@@ -339,14 +382,25 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         for name, s in engine_stats.items()
     }
 
+    per_fault_out = {
+        fault: {
+            "n": v["n"],
+            "top1_accuracy": v["top1"] / v["n"] if v["n"] else 0.0,
+            "top3_accuracy": v["top3"] / v["n"] if v["n"] else 0.0,
+        }
+        for fault, v in sorted(per_fault.items())
+    }
+
     return {
         "suite": suite,
         "system": system,
         "n_cases": n,
         "top1_accuracy": top1,
+        "top1_wilson_ci": [round(ci_low, 4), round(ci_high, 4)],
         "top3_accuracy": top3_acc,
         "abstention_rate": abstain,
         "avg_confidence": avg_conf,
         "per_engine": per_engine,
+        "per_fault": per_fault_out,
         "results": results,
     }

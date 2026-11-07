@@ -169,6 +169,7 @@ def generate(
     distractor_rate: float = 0.35,
     amplify_rate: float = 0.0,
     prefix: str = "SYN",
+    regime: str = "decay",
 ) -> list[Scenario]:
     """Generate `count` scenarios with known ground truth.
 
@@ -223,12 +224,26 @@ def generate(
         # abnormal.
         for component in downstream:
             distance = _distance(topology, component, root_cause)
-            band = (4.0, 14.0) if distance == 1 else (2.0, 8.0)
-            if rng.random() < amplify_rate:
-                # The victim's symptom is worse than the cause's.
+            if regime == "retry_storm":
+                # Victims are worse than the cause.
                 band = (14.0, 30.0) if distance == 1 else (10.0, 26.0)
+                victim_metrics = secondary
+            elif regime == "packet_loss":
+                # Victims show a different metric from the cause, so no
+                # metric name is shared between source and victim.
+                band = (4.0, 14.0) if distance == 1 else (2.0, 8.0)
+                victim_metrics = [m for m in GENERIC_METRICS if m not in source_metrics]
+                if not victim_metrics:
+                    victim_metrics = GENERIC_METRICS
+            else:
+                band = (4.0, 14.0) if distance == 1 else (2.0, 8.0)
+                if rng.random() < amplify_rate:
+                    band = (14.0, 30.0) if distance == 1 else (10.0, 26.0)
+                victim_metrics = secondary
             count_metrics = 2 if distance == 1 else 1
-            for metric in rng.sample(secondary, k=min(count_metrics, len(secondary))):
+            available = [m for m in victim_metrics if m in secondary or regime != "decay"]
+            pool = victim_metrics if regime != "decay" else secondary
+            for metric in rng.sample(pool, k=min(count_metrics, len(pool))):
                 evidence.append(_symptom(component, metric, rng.uniform(*band), rng))
 
         # Distractors: unrelated components with a mild symptom. Without

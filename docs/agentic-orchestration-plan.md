@@ -219,12 +219,16 @@ Success = end-to-end recovery rate, not diagnosis accuracy alone. This is what a
 - [x] **Exit met:** defaults preserve prior behaviour; new knobs are opt-in; 276 tests pass / 83 skip
 - [ ] (deferred) M3 multi-fault joint posterior — needs a design decision on reporting; tracked for Phase 6
 
-### Phase 5 — Fair benchmarks + BARO head-to-head (4 days)
-- [ ] Generator v2 (3 regimes)
-- [ ] RCAEval full matrix + AC@1 + Wilson CI + per-fault breakdown
-- [ ] BARO on identical case list (same container, Python 3.12 note in `docs/datasets.md §4` — solve via Docker sidecar)
-- [ ] Operational panel: 17 scenarios end-to-end MTTD/MTTR/recovery rate
-- [ ] **Exit:** `docs/benchmark-report.md` rewritten: SYNTHETIC / EXTERNAL / OPERATIONAL sections, head-to-head table
+### Phase 5 — Fair benchmarks (4 days) ✅ DONE (BARO head-to-head deferred)
+- [x] Generator v2 (3 regimes: decay, retry_storm, packet_loss) — `nexus_core/generator.py`
+- [x] bench.run accepts `regime`; CLI `--regime`; report prints regime
+- [x] Wilson CI helper in `nexus_core/calibration.py`; rcaeval reports per-fault + CI
+- [x] RCAEval adapter: logs collection (RE2/RE3), per-fault breakdown, AC@1/AC@3, Wilson CI
+- [x] Operational panel: `recovery_success_rate` added to reliability report
+- [x] `docs/benchmark-report.md` rewritten: SYNTHETIC / EXTERNAL / OPERATIONAL sections
+- [x] **Exit met:** 280 tests pass / 83 skip
+- [ ] (deferred) BARO head-to-head on identical case list — needs Python 3.12 sidecar; tracked
+- [ ] (deferred) RCAEval full matrix (RE1/RE3 × SS/TT, logs+traces) — needs a live fetch
 
 ### Phase 6 — Product hardening (3 days)
 - [ ] Multi-fault (M3), tenant config (`nexus.config.json` per-pipeline: providers, α/β, priors)

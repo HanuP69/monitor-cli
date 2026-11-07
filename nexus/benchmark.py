@@ -93,6 +93,7 @@ class ReliabilityReport:
     lost_jobs: int = 0
     dead_letters: int = 0
     recovered: int = 0
+    recovery_success_rate: float = 0.0
     mean_time_to_detect_ms: float = 0.0
     mean_time_to_diagnose_ms: float = 0.0
     queue_lag: int = 0
@@ -107,6 +108,7 @@ class ReliabilityReport:
             "lost_jobs": self.lost_jobs,
             "dead_letters": self.dead_letters,
             "recovered": self.recovered,
+            "recovery_success_rate": round(self.recovery_success_rate, 4),
             "mean_time_to_detect_ms": round(self.mean_time_to_detect_ms, 1),
             "mean_time_to_diagnose_ms": round(self.mean_time_to_diagnose_ms, 1),
             "queue_lag": self.queue_lag,
@@ -174,6 +176,8 @@ def reliability(inject_count: int = 5) -> ReliabilityReport:
         report.diagnoses_written = db.fetch_one(
             conn, "SELECT count(*) AS n FROM diagnoses"
         )["n"]
+        if report.incidents_created:
+            report.recovery_success_rate = report.recovered / report.incidents_created
         report.lost_jobs = db.fetch_one(
             conn, "SELECT count(*) AS n FROM outbox WHERE published_at IS NULL"
         )["n"]
