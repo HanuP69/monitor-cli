@@ -196,3 +196,189 @@ def test_registry_topology_reads_services_meta():
 def test_service_meta_defaults_name_to_id():
     assert ServiceMeta(id="redis").name == "redis"
     assert ServiceMeta(id="redis", name="Redis").name == "Redis"
+
+
+# ===========================================================================
+# YAMLTopology — onboarding without a database
+# ===========================================================================
+
+def test_yaml_topology_round_trips_a_mapping():
+    from nexus.topology import YAMLTopology
+
+    provider = YAMLTopology({"a": ["b", "c"], "b": [], "c": ["b"]})
+    assert provider.get_topology() == {"a": ["b", "c"], "b": [], "c": ["b"]}
+    assert provider.provenance == "YAML"
+    assert provider.get_service("a").dependencies == ["b", "c"]
+
+
+def test_yaml_topology_parses_a_yaml_string():
+    from nexus.topology import YAMLTopology
+
+    text = "a:\n  - b\n  - c\nb: []\nc:\n  - b\n"
+    provider = YAMLTopology(text)
+    assert provider.get_topology() == {"a": ["b", "c"], "b": [], "c": ["b"]}
+
+
+def test_yaml_topology_parses_json():
+    import json
+
+    from nexus.topology import YAMLTopology
+
+    payload = json.dumps({"x": ["y"], "y": []})
+    provider = YAMLTopology(payload)
+    assert provider.get_topology() == {"x": ["y"], "y": []}
+
+
+def test_yaml_topology_rejects_bad_shapes():
+    from nexus.topology import YAMLTopology
+
+    with pytest.raises(ValueError):
+        YAMLTopology("just a string, not a mapping")
+    with pytest.raises(ValueError):
+        YAMLTopology({"a": "not-a-list"})
+    with pytest.raises(ValueError):
+        YAMLTopology({"a": [1, 2]})
+
+
+def test_yaml_topology_does_not_alias_input():
+    from nexus.topology import YAMLTopology
+
+    source = {"a": ["b"], "b": []}
+    provider = YAMLTopology(source)
+    source["a"].append("c")
+    assert provider.get_topology()["a"] == ["b"]
+
+
+# ===========================================================================
+# OTelTopology — infer the graph from spans
+# ===========================================================================
+
+def _fake_spans_db(monkeypatch, spans):
+    """Monkeypatch nexus.db so OTelTopology reads `spans` from `spans`."""
+    from nexus import db
+
+    def fetch_all(conn, query, params=()):
+        if "FROM spans" in query and "SELECT trace_id, span_id, service" in query:
+            return [{"trace_id": t, "span_id": s, "service": svc} for (t, s, svc) in spans]
+        if "FROM spans" in query:
+            # parent-span rows: (trace_id, span_id, parent_span_id, service, start_time)
+            return [
+                {"trace_id": t, "span_id": s, "parent_span_id": p, "service": svc,
+                 "start_time": None}
+                for (t, s, p, svc) in spans_with_parents
+            ]
+        return []
+
+    # We need both shapes; build a unified fixture instead.
+    globals_ = {"spans_with_parents": spans}
+    monkeypatch.setattr(db, "fetch_all", lambda conn, query, params=(): _fetch(conn, query, params, globals_))
+    return globals_
+
+
+def _fetch(conn, query, params, g):
+    if "SELECT trace_id, span_id, service FROM spans" in query:
+        return [{"trace_id": t, "span_id": s, "service": svc} for (t, s, _, svc) in g["spans"]]
+    # parent rows
+    out = []
+    for (t, s, p, svc) in g["spans"]:
+        if p is not None:
+            out.append({"trace_id": t, "span_id": s, "parent_span_id": p, "service": svc, "start_time": None})
+    return out
+
+
+def test_otel_topology_infers_edges_from_spans(monkeypatch):
+    from nexus.topology import OTelTopology
+
+    # trace 1: frontend -> checkout -> redis
+    spans = [
+        ("t1", "s1", None, "frontend"),
+        ("t1", "s2", "s1", "checkout"),
+        ("t1", "s3", "s2", "redis"),
+    ]
+    g = _fake_spans_db(monkeypatch, spans)
+    g["spans"] = spans
+
+    # bypass the since_days filter by monkeypatching datetime? Instead, set since_days huge
+    # The query filters start_time >= since; our fake returns all rows regardless.
+    provider = OTelTopology(conn=object(), since_days=3650, min_edge_count=1)
+    topo = provider.get_topology()
+    assert "checkout" in topo and "frontend" in topo["checkout"]
+    assert "redis" in topo and "checkout" in topo["redis"]
+    assert provider.provenance == "OTEL"
+
+
+def test_otel_topology_skips_same_service_parents(monkeypatch):
+    from nexus.topology import OTelTopology
+
+    spans = [
+        ("t1", "s1", None, "svc"),
+        ("t1", "s2", "s1", "svc"),  # internal call, same service
+    ]
+    g = _fake_spans_db(monkeypatch, spans)
+    g["spans"] = spans
+
+    provider = OTelTopology(conn=object(), since_days=3650)
+    topo = provider.get_topology()
+    # Only `svc` should exist, with no self-loop.
+    assert topo.get("svc", []) == []
+
+
+def test_otel_topology_degrades_when_no_spans(monkeypatch):
+    from nexus import db
+    from nexus.topology import OTelTopology, StaticTopology
+
+    monkeypatch.setattr(db, "fetch_all", lambda conn, query, params=(): [])
+    base = StaticTopology({"a": ["b"], "b": []})
+    provider = OTelTopology(conn=object(), merge_provider=base, since_days=3650)
+    # With no spans, it falls back to the merged base topology.
+    assert provider.get_topology() == {"a": ["b"], "b": []}
+
+
+def test_otel_topology_degrades_on_db_error(monkeypatch):
+    from nexus import db
+    from nexus.topology import OTelTopology
+
+    def boom(conn, query, params=()):
+        raise RuntimeError("no db")
+
+    monkeypatch.setattr(db, "fetch_all", boom)
+    provider = OTelTopology(conn=object(), since_days=3650)
+    # Must not raise; returns an empty (or merged) graph.
+    assert isinstance(provider.get_topology(), dict)
+
+
+def test_otel_topology_caches(monkeypatch):
+    from nexus import db
+    from nexus.topology import OTelTopology
+
+    calls = {"n": 0}
+
+    def fetch_all(conn, query, params=()):
+        calls["n"] += 1
+        return []
+
+    monkeypatch.setattr(db, "fetch_all", fetch_all)
+    provider = OTelTopology(conn=object(), since_days=3650, cache_ttl_seconds=10_000)
+    provider.get_topology()
+    provider.get_topology()
+    # Second call should hit the cache and not re-query.
+    assert calls["n"] == 2  # one for parent rows, one for all_spans, both cached together
+
+
+def test_otel_topology_invalidate_clears_cache(monkeypatch):
+    from nexus import db
+    from nexus.topology import OTelTopology
+
+    calls = {"n": 0}
+
+    def fetch_all(conn, query, params=()):
+        calls["n"] += 1
+        return []
+
+    monkeypatch.setattr(db, "fetch_all", fetch_all)
+    provider = OTelTopology(conn=object(), since_days=3650, cache_ttl_seconds=10_000)
+    provider.get_topology()
+    first = calls["n"]
+    provider.invalidate()
+    provider.get_topology()
+    assert calls["n"] > first

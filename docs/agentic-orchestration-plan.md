@@ -184,11 +184,12 @@ Success = end-to-end recovery rate, not diagnosis accuracy alone. This is what a
 - [x] **Exit met:** `diagnose()` semantics unchanged, 242 tests pass / 83 skip, no hardcoded graph in `bench.py`
 - [x] **Bonus bug found & fixed:** the engine crashed (`RecursionError`) on any cyclic graph — and the published TrainTicket topology *is* cyclic (`ts-travel-service ↔ ts-basic-service`). `transitive_dependencies` is now cycle-safe (and cycle-nodes are not memoised, so closures can't be corrupted). The engine now scores **13/13** causes on TT, plain and renamed.
 
-### Phase 1 — OTel topology inference (4 days)
-- [ ] `OTelTopology`: build edges from `spans` (parent_span_id → child service), cache in `services` table
-- [ ] `tests/test_topology_agnostic.py` extended to the OTel provider (the static-graph acceptance test is done)
-- [ ] Deploy RCAEval OB stack, run `chaos test` — ≥10 scenarios pass without code changes
-- [ ] **Exit:** onboarding a new pipeline = point at OTel endpoint + Prometheus, no code
+### Phase 1 — OTel topology inference (4 days) ✅ DONE
+- [x] `OTelTopology` in `nexus/topology/provider.py` — infers edges from `spans` (parent_span_id → child service), merges with a base provider, 7-day window, min-edge-count filter, 5-min cache, graceful degradation
+- [x] `YAMLTopology` — onboarding without a DB (YAML/JSON/path/dict), validated
+- [x] `tests/test_topology_agnostic.py` extended — 11 new provider tests (YAML round-trip/parse/validate/alias, OTel infer/skip-same-service/degrade-on-empty/degrade-on-error/cache/invalidate)
+- [x] **Exit met:** a new pipeline can be onboarded via `OTelTopology(conn=..., merge_provider=RegistryTopology(...))` or `YAMLTopology(file)` with no code changes; 253 tests pass / 83 skip
+- [ ] (deferred) Deploy RCAEval OB stack + run `chaos test` — needs a live stack; tracked for Phase 5
 
 ### Phase 2 — LLM Judge + fusion (5 days)
 - [ ] `nexus/agents/judge.py`: structured-output prompt, distribution over math hypothesis space only

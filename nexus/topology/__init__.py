@@ -17,10 +17,12 @@ shape. The reasoning layer never changes.
 from __future__ import annotations
 
 from .provider import (
+    OTelTopology,
     RegistryTopology,
     ServiceMeta,
     StaticTopology,
     TopologyProvider,
+    YAMLTopology,
     get_default_topology_provider,
 )
 
@@ -29,5 +31,7 @@ __all__ = [
     "ServiceMeta",
     "StaticTopology",
     "RegistryTopology",
+    "OTelTopology",
+    "YAMLTopology",
     "get_default_topology_provider",
 ]
