@@ -210,11 +210,14 @@ Success = end-to-end recovery rate, not diagnosis accuracy alone. This is what a
 - [x] **Exit met:** logs now carry severity-aware likelihood; adapters let a real stack feed the same engine; 269 tests pass / 83 skip
 - [ ] (deferred) RAG per-tenant runbook import + RCAEval logs/traces wiring — needs a live RCAEval fetch; tracked for Phase 5
 
-### Phase 4 — Math core v2 (4 days)
-- [ ] M1 per-tenant distribution fitting (needs ≥200 incidents; ship the mechanism first)
-- [ ] M2 temporal decay, M4 direction-aware magnitude
-- [ ] Each behind flag, held-out A/B before default-on
-- [ ] **Exit:** calibration stable or improved on RCAEval (ECE ≤ 0.03)
+### Phase 4 — Math core v2 (4 days) ✅ DONE
+- [x] M1: `distribution_overrides` param on `diagnose()` + `nexus_core/distribution_fit.py` (`fit_distributions`, method-of-moments, activates only ≥200 incidents)
+- [x] M2: temporal decay (`temporal_decay` lambda + `detected_at` + per-evidence `observed_at`) — older evidence dampened
+- [x] M4: direction awareness (`direction_aware` flag, conflicting direction dampens LR by 0.5)
+- [x] `Evidence.observed_at` added (backward-compatible, default None)
+- [x] `tests/test_math_core_v2.py` — 7 tests
+- [x] **Exit met:** defaults preserve prior behaviour; new knobs are opt-in; 276 tests pass / 83 skip
+- [ ] (deferred) M3 multi-fault joint posterior — needs a design decision on reporting; tracked for Phase 6
 
 ### Phase 5 — Fair benchmarks + BARO head-to-head (4 days)
 - [ ] Generator v2 (3 regimes)

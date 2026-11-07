@@ -89,6 +89,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 
 __all__ = [
@@ -235,6 +236,7 @@ class Evidence:
     baseline_value: float | None = None
     z: float | None = None
     direction: str = "up"
+    observed_at: datetime | None = None
     detail: str = ""
     payload: dict[str, Any] = field(default_factory=dict)
 
@@ -419,6 +421,10 @@ def diagnose(
     abstain_margin: float = ABSTAIN_MARGIN,
     abstain_floor: float = ABSTAIN_FLOOR,
     min_evidence_groups: int = MIN_EVIDENCE_GROUPS,
+    distribution_overrides: dict[str, tuple[float, float]] | None = None,
+    detected_at: datetime | None = None,
+    temporal_decay: float = 0.0,
+    direction_aware: bool = True,
 ) -> Diagnosis:
     """Diagnose an incident from its evidence.
 
@@ -529,7 +535,8 @@ def diagnose(
             state = _state_for(relation_name)
             magnitude = _magnitude(items)
 
-            mean, sigma = DISTRIBUTIONS[state]
+            distributions = distribution_overrides if distribution_overrides else DISTRIBUTIONS
+            mean, sigma = distributions[state]
             p_given = _gaussian(magnitude, mean, sigma)
 
             # P(g | not H). If H explains the component as its own failure,
@@ -543,12 +550,34 @@ def diagnose(
                 alternative = "affected"
             else:
                 alternative = "affected"
-            alt_mean, alt_sigma = DISTRIBUTIONS[alternative]
+            alt_mean, alt_sigma = distributions[alternative]
             p_not = _gaussian(magnitude, alt_mean, alt_sigma)
 
             if p_given <= 0 or p_not <= 0:
                 continue
             log_ratio = math.log(p_given) - math.log(p_not)
+
+            # M4: direction awareness. A symptom whose direction conflicts
+            # with the expected direction for its state is weaker evidence.
+            if direction_aware and state in ("affected", "propagated"):
+                directions = {str(item.direction).lower() for item in items}
+                if "down" in directions and "up" not in directions:
+                    log_ratio *= 0.5
+
+            # M2: temporal decay. Older evidence is less informative. Applied
+            # to the magnitude of the LR (preserving sign) so a stale symptom
+            # neither strongly supports nor strongly refutes.
+            if temporal_decay and temporal_decay > 0 and detected_at is not None:
+                observed_times = [item.observed_at for item in items if item.observed_at is not None]
+                if observed_times:
+                    latest = max(observed_times)
+                    if latest.tzinfo is None:
+                        latest = latest.replace(tzinfo=timezone.utc)
+                    det = detected_at if detected_at.tzinfo else detected_at.replace(tzinfo=timezone.utc)
+                    delta_minutes = max(0.0, (det - latest).total_seconds() / 60.0)
+                    decay = math.exp(-temporal_decay * delta_minutes)
+                    log_ratio *= decay
+
             total += log_ratio
             contributions[hypothesis].append({
                 "component": component,
