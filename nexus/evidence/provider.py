@@ -55,3 +55,19 @@ class EvidenceProvider(Protocol):
     ) -> list[EvidenceItem]:
         """The candidate trigger requests through `services` around `around`."""
         ...
+
+    def collect_logs(
+        self,
+        conn: Any,
+        services: Sequence[str],
+        around: datetime,
+        *,
+        wide: bool = False,
+    ) -> list[EvidenceItem]:
+        """Log lines emitted by `services` around `around`.
+
+        Defaults to nothing: a provider that has no log source simply
+        contributes no log evidence, and the engine degrades to metrics
+        plus topology (which is the honest behaviour).
+        """
+        return []

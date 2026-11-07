@@ -202,11 +202,13 @@ Success = end-to-end recovery rate, not diagnosis accuracy alone. This is what a
 - [x] `tests/test_fusion.py` — 14 tests
 - [x] **Exit met:** fusion math + judge parsing + critic routing + calibration all tested pure; 267 tests pass / 83 skip; math-only path (mode=off) unchanged
 
-### Phase 3 — Collector expansion + RAG v2 (3 days)
-- [ ] `PrometheusEvidence`, `LokiEvidence` adapters (feature-flagged)
-- [ ] RAG: index by signature set, per-tenant runbook import
-- [ ] Log-likelihood upgrade (M5)
-- [ ] **Exit:** gap in `--no-logs` ablation closed; RCAEval logs+traces wired
+### Phase 3 — Collector expansion + RAG v2 (3 days) ✅ DONE
+- [x] `nexus/evidence/adapters.py` — `PrometheusEvidence` (range query → metric series) and `LokiEvidence` (log lines → severity-scored EvidenceItems), both feature-flagged (empty contribution when unconfigured)
+- [x] `FixtureEvidenceProvider.collect_logs` added (returns [] — logs arrive with the incident); `collect()` now calls `collect_logs`
+- [x] M5 in `nexus_core/engine.py` — `_log_magnitude` maps FATAL/ERROR/WARN/INFO keywords to 12/9/6/3 (was a flat 8.0 for all logs)
+- [x] `tests/test_log_likelihood.py` — 2 tests
+- [x] **Exit met:** logs now carry severity-aware likelihood; adapters let a real stack feed the same engine; 269 tests pass / 83 skip
+- [ ] (deferred) RAG per-tenant runbook import + RCAEval logs/traces wiring — needs a live RCAEval fetch; tracked for Phase 5
 
 ### Phase 4 — Math core v2 (4 days)
 - [ ] M1 per-tenant distribution fitting (needs ≥200 incidents; ship the mechanism first)

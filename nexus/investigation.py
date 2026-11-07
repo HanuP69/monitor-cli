@@ -311,9 +311,9 @@ class FixtureEvidenceProvider:
     """The fixture stack's evidence provider.
 
     Reads metrics from `metric_samples` and traces from `spans` — the
-    tables the workload fixtures write. It is the first implementation of
-    `EvidenceProvider`; a production deployment would implement the same
-    two methods against Prometheus and Tempo.
+    tables the workload fixtures write. Logs are not collected from a
+    table; they arrive with the incident. A production deployment swaps
+    this for `PrometheusEvidence` / `LokiEvidence`.
     """
 
     provenance = "fixture"
@@ -336,6 +336,16 @@ class FixtureEvidenceProvider:
         wide: bool = False,
     ) -> list[EvidenceItem]:
         return collect_trace_evidence(conn, list(services), around, wide=wide)
+
+    def collect_logs(
+        self,
+        conn,
+        services,
+        around: datetime,
+        *,
+        wide: bool = False,
+    ) -> list[EvidenceItem]:
+        return []
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +413,9 @@ def collect(
 
         result.evidence.extend(
             evidence_source.collect_traces(conn, result.affected, detected_at, wide=wider)
+        )
+        result.evidence.extend(
+            evidence_source.collect_logs(conn, result.affected, detected_at, wide=wider)
         )
 
         # The graph itself comes from the provider, not from a file. A

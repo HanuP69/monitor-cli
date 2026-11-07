@@ -160,6 +160,27 @@ def _gaussian(x: float, mean: float, sigma: float) -> float:
     return max(density, 1e-12)
 
 
+# Severity -> magnitude for log evidence that carries no z-score. A FATAL
+# line is not the same signal as a WARN line, so logs are no longer all
+# treated as magnitude 8 (the old DEFAULT_MAGNITUDE). This is M5.
+_LOG_SEVERITY_MAGNITUDE = (
+    (("fatal", "panic", "sigsegv", "oom", "kill", "crash"), 12.0),
+    (("error", "exception", "refuse", "timeout", "exhaust", "500"), 9.0),
+    (("warn", "degraded", "slow", "retry", "backpressure"), 6.0),
+    (("info", "debug", "trace"), 3.0),
+)
+
+
+def _log_magnitude(item: Evidence) -> float:
+    text = (item.detail or "").lower()
+    if not text and isinstance(item.payload, dict):
+        text = str(item.payload.get("message", "")).lower()
+    for keywords, magnitude in _LOG_SEVERITY_MAGNITUDE:
+        if any(k in text for k in keywords):
+            return magnitude
+    return 5.0
+
+
 def _magnitude(items: Sequence[Evidence]) -> float:
     """The strength of a group: its largest |z|, or the default.
 
@@ -167,10 +188,17 @@ def _magnitude(items: Sequence[Evidence]) -> float:
     more informative than 20; it is the same signal with a tighter baseline.
     Without clamping the Gaussian density underflows to zero and every
     hypothesis becomes equally (un)likely.
+
+    Logs carry no z-score, so their magnitude comes from their severity
+    (M5): a FATAL line weighs more than a WARN line. Traces fall back to
+    the default.
     """
     zs = [abs(float(item.z)) for item in items if item.z is not None]
     if zs:
         return min(max(zs), 20.0)
+    log_mags = [_log_magnitude(item) for item in items if item.kind == "log"]
+    if log_mags:
+        return max(log_mags)
     return DEFAULT_MAGNITUDE
 
 
