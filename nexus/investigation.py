@@ -33,11 +33,13 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import db
+from .evidence.models import Collected, EvidenceItem
+from .evidence.provider import EvidenceProvider
+from .topology import RegistryTopology, TopologyProvider
 
 log = logging.getLogger(__name__)
 
@@ -56,48 +58,10 @@ MAX_TRACE_EVIDENCE = 5
 MAX_TRACE_EVIDENCE_WIDE = 20
 
 
-@dataclass
-class EvidenceItem:
-    """One observation, with enough provenance to be audited."""
-
-    kind: str
-    source: str
-    observed_at: datetime
-    component: str = ""
-    payload: dict[str, Any] = field(default_factory=dict)
-    observed_value: float | None = None
-    baseline_value: float | None = None
-    unit: str | None = None
-
-    def as_row(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind,
-            "source": self.source,
-            "observed_at": self.observed_at,
-            "observed_value": self.observed_value,
-            "baseline_value": self.baseline_value,
-            "unit": self.unit,
-            "payload": self.payload,
-        }
-
-
-@dataclass
-class Collected:
-    """Everything one collection round produced."""
-
-    incident_id: str
-    service: str
-    detected_at: datetime
-    symptoms: list[EvidenceItem] = field(default_factory=list)
-    evidence: list[EvidenceItem] = field(default_factory=list)
-    topology: dict[str, list[str]] = field(default_factory=dict)
-    metric_pairs: list[tuple[str, str]] = field(default_factory=list)
-    affected: list[str] = field(default_factory=list)
-    round: int = 1
-
-    @property
-    def all_evidence(self) -> list[EvidenceItem]:
-        return self.symptoms + self.evidence
+# `EvidenceItem` and `Collected` are defined in `nexus.evidence.models` and
+# imported above. They are re-exported here so that existing imports
+# (`from nexus.investigation import EvidenceItem`) keep working, and so the
+# evidence-provider interface and the collector share one shape.
 
 
 def _as_datetime(value) -> datetime:
@@ -145,57 +109,51 @@ def collect_symptom_evidence(conn, incident_id: str) -> list[EvidenceItem]:
     return items
 
 
-def collect_topology_evidence(conn, service: str) -> list[EvidenceItem]:
+def collect_topology_evidence(provider: TopologyProvider, service: str) -> list[EvidenceItem]:
     """The components that could have caused this one to fail.
 
-    A service fails because something it depends on failed. The registry is
-    the topology source of truth (ADR 0001), so the dependency evidence
-    comes from the database and not from a hardcoded graph.
+    A service fails because something it depends on failed. The *shape* of
+    the graph comes from a `TopologyProvider` — the registry by default
+    (ADR 0001), but equally an OpenTelemetry-inferred graph or a supplied
+    file. This function turns that graph into evidence; it does not decide
+    where the graph came from.
     """
-    rows = db.fetch_all(
-        conn,
-        "SELECT id, name, type, status, dependencies FROM services WHERE id = %s",
-        (service,),
-    )
-    if not rows:
+    focal = provider.get_service(service)
+    if focal is None:
         return []
 
-    row = rows[0]
     now = datetime.now(timezone.utc)
+    source_prefix = provider.provenance.lower()
     items = [EvidenceItem(
         kind="dependency",
-        component=row["id"],
-        source=f"registry:{row['id']}",
+        component=focal.id,
+        source=f"{source_prefix}:{focal.id}",
         observed_at=now,
         payload={
-            "node": row["id"],
-            "name": row["name"],
-            "type": row["type"],
-            "status": row["status"],
-            "dependencies": list(row["dependencies"] or []),
+            "node": focal.id,
+            "name": focal.name,
+            "type": focal.type,
+            "status": focal.status,
+            "dependencies": list(focal.dependencies),
         },
     )]
 
-    for dependency in row["dependencies"] or []:
-        dep = db.fetch_one(
-            conn,
-            "SELECT id, name, type, status, dependencies FROM services WHERE id = %s",
-            (dependency,),
-        )
-        if not dep:
+    for dependency in focal.dependencies:
+        dep = provider.get_service(dependency)
+        if dep is None:
             continue
         items.append(EvidenceItem(
             kind="dependency",
-            component=dep["id"],
-            source=f"registry:{dep['id']}",
+            component=dep.id,
+            source=f"{source_prefix}:{dep.id}",
             observed_at=now,
             payload={
-                "node": dep["id"],
-                "name": dep["name"],
-                "type": dep["type"],
-                "status": dep["status"],
-                "dependencies": list(dep["dependencies"] or []),
-                "relation": "downstream_of:" + row["id"],
+                "node": dep.id,
+                "name": dep.name,
+                "type": dep.type,
+                "status": dep.status,
+                "dependencies": list(dep.dependencies),
+                "relation": "downstream_of:" + focal.id,
             },
         ))
     return items
@@ -346,11 +304,59 @@ def collect_trace_evidence(conn, services: list[str], around: datetime,
 
 
 # ---------------------------------------------------------------------------
+# The fixture evidence provider
+# ---------------------------------------------------------------------------
+
+class FixtureEvidenceProvider:
+    """The fixture stack's evidence provider.
+
+    Reads metrics from `metric_samples` and traces from `spans` — the
+    tables the workload fixtures write. It is the first implementation of
+    `EvidenceProvider`; a production deployment would implement the same
+    two methods against Prometheus and Tempo.
+    """
+
+    provenance = "fixture"
+
+    def collect_metrics(
+        self,
+        conn,
+        pairs,
+        around: datetime,
+        lookbehind: int,
+    ) -> list[EvidenceItem]:
+        return collect_metric_series_evidence(conn, list(pairs), around, lookbehind)
+
+    def collect_traces(
+        self,
+        conn,
+        services,
+        around: datetime,
+        *,
+        wide: bool = False,
+    ) -> list[EvidenceItem]:
+        return collect_trace_evidence(conn, list(services), around, wide=wide)
+
+
+# ---------------------------------------------------------------------------
 # One collection round
 # ---------------------------------------------------------------------------
 
-def collect(incident: dict[str, Any], *, wider: bool = False, round_number: int = 1) -> Collected:
-    """Gather one round of evidence for an incident."""
+def collect(
+    incident: dict[str, Any],
+    *,
+    wider: bool = False,
+    round_number: int = 1,
+    topology_provider: TopologyProvider | None = None,
+    evidence_provider: EvidenceProvider | None = None,
+) -> Collected:
+    """Gather one round of evidence for an incident.
+
+    Both the topology source and the evidence source are injectable. When
+    they are not given, the service registry and the fixture tables are
+    used — the local default. Passing a different pair is all that is
+    required to point the collector at another pipeline.
+    """
     incident_id = incident["id"]
     service = incident["service"]
     detected_at = _as_datetime(incident.get("detected_at"))
@@ -363,8 +369,11 @@ def collect(incident: dict[str, Any], *, wider: bool = False, round_number: int 
     )
 
     with db.connection() as conn:
+        topology = topology_provider or RegistryTopology(conn)
+        evidence_source = evidence_provider or FixtureEvidenceProvider()
+
         result.symptoms.extend(collect_symptom_evidence(conn, incident_id))
-        result.evidence.extend(collect_topology_evidence(conn, service))
+        result.evidence.extend(collect_topology_evidence(topology, service))
 
         # A symptom's metric usually belongs to a different service from the
         # one that reported it: `redis_latency` belongs to redis, not to the
@@ -380,7 +389,7 @@ def collect(incident: dict[str, Any], *, wider: bool = False, round_number: int 
 
         lookbehind = WIDE_LOOKBEHIND_SECONDS if wider else LOOKBEHIND_SECONDS
         result.evidence.extend(
-            collect_metric_series_evidence(conn, result.metric_pairs, detected_at, lookbehind)
+            evidence_source.collect_metrics(conn, result.metric_pairs, detected_at, lookbehind)
         )
 
         # The affected component and everything it depends on: the failure
@@ -393,12 +402,11 @@ def collect(incident: dict[str, Any], *, wider: bool = False, round_number: int 
         result.affected = sorted(affected)
 
         result.evidence.extend(
-            collect_trace_evidence(conn, result.affected, detected_at, wide=wider)
+            evidence_source.collect_traces(conn, result.affected, detected_at, wide=wider)
         )
 
-        # The topology comes from the service registry, which is the source
-        # of truth (ADR 0001). A topology read from a file would be a
-        # second, divergent copy of the same graph.
+        # The graph itself comes from the provider, not from a file. A
+        # topology read from a file would be a second, divergent copy.
         for item in result.evidence:
             if item.kind != "dependency":
                 continue

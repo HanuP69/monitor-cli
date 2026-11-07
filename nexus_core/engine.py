@@ -286,6 +286,15 @@ def transitive_dependencies(
     on redis. So if redis fails, payment-service shows symptoms — which means
     a hypothesis of "redis" **explains** a symptom observed on
     payment-service.
+
+    **Cycle-safe.** Real microservice graphs can contain cycles — the
+    published TrainTicket topology in `nexus/rcaeval.py` does, with
+    `ts-travel-service -> ts-basic-service -> ts-travel-service`. A naive
+    traversal recurses forever on such a graph, which made the engine
+    unusable on any topology that was not a tree. The traversal below
+    detects a back-edge, returns the closure found so far, and — crucially
+    — does **not** memoise a result whose subtree contained a cycle, so a
+    closure computed under one path is never wrongly reused under another.
     """
     if cache is None:
         cache = {}
@@ -293,15 +302,38 @@ def transitive_dependencies(
     if component in cache:
         return cache[component]
 
-    found: set[str] = set()
-    for dependency in topology.get(component, []):
-        if dependency in found:
-            continue
-        found.add(dependency)
-        found |= transitive_dependencies(dependency, topology, cache)
-
-    cache[component] = found
+    found, acyclic = _closure(component, topology, cache, frozenset())
+    if acyclic:
+        cache[component] = found
     return found
+
+
+def _closure(
+    component: str,
+    topology: dict[str, list[str]],
+    cache: dict[str, set[str]],
+    path: frozenset[str],
+) -> tuple[set[str], bool]:
+    """The dependencies of `component`, and whether its subtree was acyclic."""
+    if component in cache:
+        return set(cache[component]), True
+    if component in path:
+        # A back-edge: stop, and report that this subtree is cyclic so the
+        # caller does not cache a path-dependent result.
+        return set(), False
+
+    path = path | {component}
+    found: set[str] = set()
+    acyclic = True
+
+    for dependency in topology.get(component, []):
+        found.add(dependency)
+        sub, sub_acyclic = _closure(dependency, topology, cache, path)
+        found |= sub
+        if not sub_acyclic:
+            acyclic = False
+
+    return found, acyclic
 
 
 def relation(component: str, hypothesis: str, topology: dict[str, list[str]],

@@ -141,16 +141,11 @@ def dependents(topology: dict[str, list[str]], component: str) -> set[str]:
 
 def _transitive(topology: dict[str, list[str]], component: str,
                 cache: dict[str, set[str]] | None = None) -> set[str]:
-    if cache is None:
-        cache = {}
-    if component in cache:
-        return cache[component]
-    found: set[str] = set()
-    for dependency in topology.get(component, []):
-        found.add(dependency)
-        found |= _transitive(topology, dependency, cache)
-    cache[component] = found
-    return found
+    # Delegates to the engine's cycle-safe traversal so the generator and the
+    # engine agree on the closure, including on cyclic graphs.
+    from .engine import transitive_dependencies
+
+    return transitive_dependencies(component, topology, cache)
 
 
 def _root_cause_weights(topology: dict[str, list[str]]) -> dict[str, float]:

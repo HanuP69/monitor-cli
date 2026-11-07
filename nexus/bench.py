@@ -41,18 +41,16 @@ from nexus_core.baseline import rule_based_diagnose, rule_based_multi_hop_diagno
 from nexus_core.diagnosis import infer_root_cause_topological
 from nexus_core.engine import DISTRIBUTIONS, Evidence, diagnose
 
+from .topology.fixtures import FIXTURE_TOPOLOGY
+
 log = logging.getLogger(__name__)
 
-# The topology the synthetic scenarios are generated on. It mirrors the
-# service registry the running stack uses.
-DEFAULT_TOPOLOGY: dict[str, list[str]] = {
-    "gateway": ["order-service"],
-    "order-service": ["payment-service", "inventory-service"],
-    "payment-service": ["redis", "postgres"],
-    "inventory-service": ["postgres"],
-    "redis": [],
-    "postgres": [],
-}
+# The synthetic scenarios are generated on a graph supplied by the caller.
+# When none is given the demo fixture is used, and the report records that
+# the topology's provenance is a fixture rather than a live pipeline. The
+# graph is no longer defined inline here: a demo fixture that looked like a
+# product default was exactly the hidden assumption the claims audit was
+# about. See `nexus/topology/fixtures.py`.
 
 
 # ---------------------------------------------------------------------------
@@ -428,6 +426,7 @@ def evaluate_rag(
 class Report:
     dataset: str = "synthetic"
     provenance: str = "SYNTHETIC"
+    topology_provenance: str = "FIXTURE"
     count: int = 0
     seed: int = 0
     amplify_rate: float = 0.0
@@ -444,6 +443,7 @@ class Report:
         return {
             "dataset": self.dataset,
             "provenance": self.provenance,
+            "topology_provenance": self.topology_provenance,
             "count": self.count,
             "seed": self.seed,
             "amplify_rate": self.amplify_rate,
@@ -465,10 +465,17 @@ def run(
     topology: dict[str, list[str]] | None = None,
     sensitivity: bool = True,
     rag: bool = True,
+    topology_provenance: str = "FIXTURE",
 ) -> Report:
-    """Run the whole comparison."""
+    """Run the whole comparison.
+
+    `topology` is the graph the synthetic scenarios are generated on. When
+    it is omitted the demo fixture is used and the report says so
+    (`topology_provenance`), so a number produced on a fixture graph is
+    never presented as one produced on a real pipeline.
+    """
     started = time.perf_counter()
-    topology = topology or DEFAULT_TOPOLOGY
+    topology = topology or FIXTURE_TOPOLOGY
 
     # The training half is generated from one seed and the scored half from
     # another. Nothing is fitted, so this is a data split rather than a
@@ -480,6 +487,7 @@ def run(
         count=len(heldout),
         seed=seed,
         amplify_rate=amplify_rate,
+        topology_provenance=topology_provenance,
         leakage=metric_name_leakage(heldout),
         component_leakage=component_leakage(heldout),
     )
@@ -594,6 +602,8 @@ def render(report: Report) -> str:
     lines.append("  NEXUS // SYNTHETIC DIAGNOSIS BENCHMARK")
     lines.append("=" * 78)
     lines.append(f"  DATASET:          {report.dataset}  [{report.provenance}]")
+    lines.append(f"  TOPOLOGY:         {report.topology_provenance} "
+                 "(FIXTURE = the demo graph, not a live pipeline)")
     lines.append(f"  SCORED SCENARIOS: {report.count}  (held out: a different generator seed)")
     lines.append(f"  AMPLIFICATION:    {report.amplify_rate:.0%} of scenarios have a victim that looks "
                  "worse than the cause")

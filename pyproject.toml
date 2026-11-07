@@ -39,7 +39,14 @@ dev = [
 nexus = "nexus.cli.app:main"
 
 [tool.setuptools]
-packages = ["nexus", "nexus.api", "nexus.cli", "nexus_core"]
+packages = [
+    "nexus",
+    "nexus.api",
+    "nexus.cli",
+    "nexus.evidence",
+    "nexus.topology",
+    "nexus_core",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
