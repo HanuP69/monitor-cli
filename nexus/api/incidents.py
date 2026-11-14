@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from .. import db
 from ..config import get_settings
+from ..db_core.cache_aside import CacheAside
 from .deps import require_auth
 from .serialize import jsonify, num
 
@@ -37,6 +38,9 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 EVIDENCE_BUCKETS = {"metric", "log", "dependency", "historical", "trace", "deployment", "container"}
+
+# Cache-aside for hot incident dossiers.
+_incident_cache = CacheAside(ttl=300)
 
 
 # ---------------------------------------------------------------------------
@@ -309,6 +313,11 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
 
 @router.get("/{incident_id}")
 def get_incident(incident_id: str, session: dict = Depends(require_auth)) -> dict[str, Any]:
+    cache_key = f"incident:{incident_id}"
+    cached = _incident_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     with db.connection() as conn:
         row = db.fetch_one(
             conn,
@@ -321,13 +330,16 @@ def get_incident(incident_id: str, session: dict = Depends(require_auth)) -> dic
         if not row:
             raise HTTPException(status_code=404, detail="Incident not found")
         payload = _incident_payload(conn, row)
-    return {"success": True, "data": payload}
+    result = {"success": True, "data": payload}
+    _incident_cache.put(cache_key, result)
+    return result
 
 
 @router.patch("/{incident_id}/status")
 def update_status(
     incident_id: str, payload: StatusUpdate, session: dict = Depends(require_auth)
 ) -> dict[str, Any]:
+    _incident_cache.delete(f"incident:{incident_id}")
     with db.transaction() as conn:
         row = db.fetch_one(
             conn,
@@ -364,6 +376,7 @@ def add_timeline(
     if not payload.event:
         raise HTTPException(status_code=400, detail="event is required")
 
+    _incident_cache.delete(f"incident:{incident_id}")
     with db.transaction() as conn:
         exists = db.fetch_one(conn, "SELECT 1 AS ok FROM incidents WHERE id = %s", (incident_id,))
         if not exists:
@@ -389,6 +402,7 @@ def add_evidence(
 
     items = payload.evidence if isinstance(payload.evidence, list) else [payload.evidence]
 
+    _incident_cache.delete(f"incident:{incident_id}")
     with db.transaction() as conn:
         exists = db.fetch_one(conn, "SELECT 1 AS ok FROM incidents WHERE id = %s", (incident_id,))
         if not exists:
@@ -459,6 +473,7 @@ def write_diagnosis(
     This is the endpoint the baseline never called. It exists now because the
     engine writes to the same database the CLI reads.
     """
+    _incident_cache.delete(f"incident:{incident_id}")
     with db.transaction() as conn:
         exists = db.fetch_one(conn, "SELECT 1 AS ok FROM incidents WHERE id = %s", (incident_id,))
         if not exists:

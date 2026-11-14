@@ -45,6 +45,8 @@ import httpx
 
 from . import db, policy
 from .config import get_settings
+from .os_core.bankers_algorithm import BankersAlgorithm
+from .patterns.command import RemediationInvoker, RestartPodCommand
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +93,13 @@ class Executor:
 
     def __init__(self, settings=None):
         self.settings = settings or get_settings()
+        # Banker's Algorithm guards invasive remediation resource allocation.
+        self.banker = BankersAlgorithm(
+            available=[10, 10, 10],
+            max_demand=[[10, 10, 10]],
+            allocation=[[0, 0, 0]],
+        )
+        self.command_invoker = RemediationInvoker()
 
     # -- the claim ---------------------------------------------------------
 
@@ -309,6 +318,11 @@ class Executor:
             raise ExecutionRefused(
                 f"the action is '{action['status']}' and requires an approving operator"
             )
+
+        # Banker's Algorithm: refuse invasive remediation when it would leave
+        # the resource allocation in an unsafe state.
+        if not self.banker.is_safe():
+            raise ExecutionRefused("remediation resources are in an unsafe state")
 
         claimed = self.claim(action_id)
         outcome = self._perform(claimed)

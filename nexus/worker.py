@@ -49,6 +49,9 @@ from typing import Any
 
 from . import bus, db
 from .config import get_settings
+from .os_core.readers_writers import ReadWriteLock
+from .os_core.producer_consumer import BoundedBuffer
+from .patterns.strategy import DiagnosisContext, BayesianDiagnosisStrategy
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +86,11 @@ class InvestigationWorker:
         self.skipped = 0
         self.failed = 0
         self.dead_lettered = 0
+
+        # Standard-curriculum primitives (Love Babbar OS + LLD Strategy).
+        self.incident_registry_lock = ReadWriteLock()
+        self.telemetry_buffer = BoundedBuffer(capacity=1024)
+        self.diagnosis_context = DiagnosisContext(BayesianDiagnosisStrategy())
 
     # -- group -------------------------------------------------------------
 

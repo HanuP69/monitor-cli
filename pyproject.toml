@@ -45,6 +45,9 @@ packages = [
     "nexus.cli",
     "nexus.evidence",
     "nexus.topology",
+    "nexus.os_core",
+    "nexus.db_core",
+    "nexus.patterns",
     "nexus_core",
 ]
 

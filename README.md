@@ -301,7 +301,7 @@ Every read command accepts `--json`.
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest              # 308 tests, ~30 seconds
+python -m pytest              # 332 tests, ~35 seconds
 python -m pytest -v           # verbose
 ```
 
@@ -332,6 +332,9 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_math_engine.py` | The probabilistic engine: the causal direction, the magnitude model, abstention, the leakage check, and invariance to renaming the components |
 | `tests/test_remediation.py` | The safety boundary: a finite catalogue, the sandbox scope, role-based approval, at-most-once execution, and an append-only audit trail |
 | `tests/test_fault_catalogue.py` | The fault catalogue: its shape, its coverage, and that every scenario can be asserted |
+| `tests/test_os_core.py` | OS primitives: Producer-Consumer bounded buffer, Readers-Writers lock, Banker's algorithm safe sequence, LRU Cache O(1) eviction, and Priority scheduling with aging |
+| `tests/test_db_core.py` | DBMS primitives: 1NF–3NF–BCNF relational schema models, ACID transaction rollback, Strict 2PL row locks, B+ Tree index scans, and Cache-Aside hit/miss |
+| `tests/test_lld_patterns.py` | LLD GoF patterns: Strategy, Observer, State machine, Command with undo history, Factory, Decorator, Chain of Responsibility, Singleton, Builder, and Adapter |
 | `tests/test_chaos_scenarios.py` | The chaos scenarios as tests (opt-in: `NEXUS_CHAOS_TESTS=1`) |
 
 A failing `pytest` run blocks a commit.
