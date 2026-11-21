@@ -22,10 +22,6 @@ import pytest
 SYNTHETIC_CLASSES = {"redis", "mongodb", "payment-service", "traffic", "memory_leak"}
 
 
-# --------------------------------------------------------------------------
-# Schema
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize(
     "filename",
     [
@@ -68,14 +64,9 @@ def test_production_incident_files_have_no_raw_telemetry(datasets_dir: Path, fil
     assert "spans" not in payload
     assert "trace_id" not in payload
     assert "metric_series" not in payload
-    # They reuse the same five synthetic symptom templates.
     for symptom in payload["symptoms"]:
         assert set(symptom) >= {"metric", "value", "baseline", "zScore"}
 
-
-# --------------------------------------------------------------------------
-# Leakage analysis
-# --------------------------------------------------------------------------
 
 def _metric_signature(record: dict) -> frozenset:
     """The set of metric names present in a record."""
@@ -223,6 +214,5 @@ def test_the_confusion_matrix_is_no_longer_hardcoded(repo_root: Path):
     assert "per_class" in evaluate
     assert "fp" in evaluate and "fn" in evaluate
 
-    # The hardcoded five-class matrix is gone.
     for label in SYNTHETIC_CLASSES:
         assert f'"{label}": {{"tp"' not in evaluate

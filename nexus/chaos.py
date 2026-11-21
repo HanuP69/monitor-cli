@@ -1,28 +1,4 @@
-"""Reliability scenarios.
-
-These are the demonstrations that the reliability spine is real. Each
-scenario injects a failure, checks what the system did about it, and
-reports the result with the evidence.
-
-The distinction that matters: **a scenario asserts nothing.** It injects a
-failure and then *measures* what happened. A test that asserts "the
-system recovers" is worth much less than a scenario that kills a process
-and then shows the incident was still investigated exactly once.
-
-## The scenarios
-
-| id | What it breaks | What must survive |
-| --- | --- | --- |
-| `worker-crash-after-read` | the worker dies between reading a job and acknowledging it | the job is recovered and investigated exactly once |
-| `duplicate-event-delivery` | the same event is delivered twice | one investigation, one diagnosis |
-| `stale-worker-overwrite` | a slow worker tries to write after its lease was taken over | the newer result survives |
-| `redis-outage-during-investigation` | Redis is unavailable while a job is in flight | no job is lost; it is picked up after recovery |
-| `postgres-outage-during-write` | PostgreSQL is unavailable while a result is being written | the write fails cleanly and is retried, not half-applied |
-
-Every scenario returns a report: what was injected, what was observed, and
-whether each check passed. The report is what `nexus chaos test` prints and
-what the benchmark report quotes.
-"""
+"""Chaos scenario runner and failure injection harness."""
 
 from __future__ import annotations
 
@@ -41,10 +17,6 @@ log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _compose(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -119,7 +91,6 @@ def _drain_stream(consumer: str = "chaos-drain", limit: int = 500) -> int:
 
     drained = 0
 
-    # Pending entries first: they are invisible to a plain read.
     try:
         stale = bus.claim_stale(
             "nexus:jobs", "nexus-investigators", consumer,
@@ -185,10 +156,6 @@ def _pending(incident_id: str) -> int:
     return len(stream_ids & pending_stream_ids)
 
 
-# ---------------------------------------------------------------------------
-# Scenarios
-# ---------------------------------------------------------------------------
-
 def scenario_duplicate_event_delivery() -> dict[str, Any]:
     """Deliver the same event twice. Only one investigation may result."""
     from .relay import OutboxRelay
@@ -196,8 +163,6 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
 
     checks: list[dict[str, Any]] = []
 
-    # The standing worker must not take the message, or the scenario would
-    # be testing the background worker rather than the duplicate.
     _compose("stop", "worker")
     try:
         incident_id = _new_incident()
@@ -224,7 +189,6 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
 
         message_id, fields = message
 
-        # Deliver it a second time, exactly as a relay would after a crash.
         worker.process(message_id, fields)
         after_first = _counts(incident_id)
 
@@ -439,8 +403,6 @@ def scenario_worker_crash_after_read() -> dict[str, Any]:
 
     _compose("stop", "worker")
     try:
-        # Drain first: the relay runs continuously, so the target's job must
-        # not exist yet when the stream is cleared.
         drained = _drain_stream()
 
         incident_id = _new_incident()
@@ -591,8 +553,6 @@ def scenario_redis_outage() -> dict[str, Any]:
     """Redis is unavailable while a job is in flight. No job may be lost."""
     checks: list[dict[str, Any]] = []
 
-    # Stop the standing relay as well: otherwise it races the scenario for
-    # the outbox row, and the check becomes a coin toss.
     _compose("stop", "relay")
     incident_id = _new_incident()
     _compose("stop", "redis")
@@ -600,7 +560,7 @@ def scenario_redis_outage() -> dict[str, Any]:
         from .relay import OutboxRelay
 
         relay = OutboxRelay()
-        relay.publish_batch()  # must fail cleanly, not lose the row
+        relay.publish_batch()
 
         with db.connection() as conn:
             row = db.fetch_one(
@@ -631,7 +591,6 @@ def scenario_redis_outage() -> dict[str, Any]:
         _compose("up", "-d", "redis")
         time.sleep(4)
 
-    # After the recovery the event must still be publishable.
     from .relay import OutboxRelay
 
     deadline = time.time() + 30
@@ -677,7 +636,6 @@ def scenario_postgres_outage() -> dict[str, Any]:
         from .worker import InvestigationWorker
 
         worker = InvestigationWorker(name="chaos-pg-outage")
-        # The write must fail cleanly, not half-apply.
         try:
             worker.persist(incident_id, f"chaos-{uuid.uuid4().hex}", 0, {
                 "outcome": "diagnosed", "root_cause": "redis", "confidence": 0.5,
@@ -696,7 +654,6 @@ def scenario_postgres_outage() -> dict[str, Any]:
     finally:
         _compose("up", "-d", "postgres")
         time.sleep(8)
-        # The pool's connections point at a server that no longer exists.
         from nexus import db as database
 
         database.reset_pool()

@@ -114,13 +114,10 @@ def calibrate_alpha(
             best_brier = b
             best_alpha = alpha
 
-    # Score the fitted, math-only and equal-weight settings on the held-out
-    # test split.
     b_fitted = _brier_for_alpha(test, best_alpha)
     b_math = _brier_for_alpha(test, 1.0)
     b_equal = _brier_for_alpha(test, 0.5)
 
-    # ECE of the fitted setting.
     ece = _ece_for_alpha(test, best_alpha)
 
     return CalibrationResult(

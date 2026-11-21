@@ -22,10 +22,6 @@ from .client import NexusClient, NexusError, get_api_url
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-# ---------------------------------------------------------------------------
-# stress
-# ---------------------------------------------------------------------------
-
 def stress(
     url: str = typer.Option("http://localhost:8080/orders", "--url", "-u", help="Target endpoint."),
     requests: int = typer.Option(300, "--requests", "-r", help="Total requests to dispatch."),
@@ -129,10 +125,6 @@ def stress(
         render.note(f"  first:             {trace_ids[0]}")
         render.note(f"  inspect with:      nexus traces {trace_ids[0]}")
 
-
-# ---------------------------------------------------------------------------
-# evaluate
-# ---------------------------------------------------------------------------
 
 def evaluate(
     dataset: Optional[Path] = typer.Option(None, "--dataset", "-d", help="Labelled JSON dataset, or 'synthetic'."),
@@ -339,10 +331,6 @@ def replay(
         render.emit(payload, True)
 
 
-# ---------------------------------------------------------------------------
-# monitor
-# ---------------------------------------------------------------------------
-
 def monitor_start(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Topology manifest."),
     interval: int = typer.Option(1500, "--interval", "-i", help="Polling interval in ms."),
@@ -386,10 +374,6 @@ def monitor_status(as_json: bool = typer.Option(False, "--json", help="Machine-r
     render.note("Run 'nexus monitor start' in a separate terminal to observe live incidents.")
 
 
-# ---------------------------------------------------------------------------
-# worker and relay
-# ---------------------------------------------------------------------------
-
 def worker_start(
     name: Optional[str] = typer.Option(None, "--name", help="Worker identity."),
     ticks: Optional[int] = typer.Option(None, "--ticks", help="Stop after N polls."),
@@ -406,7 +390,7 @@ def worker_start(
     render.banner("NEXUS // INVESTIGATION WORKER", f"{worker.name} on {worker.group}")
     try:
         worker.run()
-    except KeyboardInterrupt:  # pragma: no cover - interactive
+    except KeyboardInterrupt:
         render.ok(f"worker stopped (processed={worker.processed})")
 
 
@@ -427,7 +411,7 @@ def relay_start(
     render.banner("NEXUS // OUTBOX RELAY", "outbox -> Redis Streams")
     try:
         relay.run(max_batches=batches)
-    except KeyboardInterrupt:  # pragma: no cover - interactive
+    except KeyboardInterrupt:
         render.ok(f"relay stopped (published={relay.published})")
 
 
@@ -484,10 +468,6 @@ def worker_status(as_json: bool = typer.Option(False, "--json", help="Machine-re
     render.note(f"PROCESSED:      {payload.get('processed_events', {}).get('total', '?')}")
     render.note(f"DEAD LETTERS:   {payload.get('dead_letters', {}).get('total', '?')}")
 
-
-# ---------------------------------------------------------------------------
-# actions
-# ---------------------------------------------------------------------------
 
 def actions_list(
     incident_id: Optional[str] = typer.Option(None, "--incident", help="Filter by incident."),
@@ -666,10 +646,6 @@ def _render_verification(data: dict[str, Any]) -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# chaos
-# ---------------------------------------------------------------------------
-
 def chaos_list(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
     """List the reliability scenarios in the catalogue."""
     from .. import chaos
@@ -748,10 +724,6 @@ def _render_chaos_report(report: dict[str, Any]) -> None:
     render.note("")
     render.note(f"  RESULT: {verdict}  ({report.get('duration_seconds', '?')}s)")
 
-
-# ---------------------------------------------------------------------------
-# fault catalogue
-# ---------------------------------------------------------------------------
 
 def chaos_catalog(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
     """List the fault catalogue with its expected outcomes."""
@@ -863,10 +835,6 @@ def _render_chaos_report(report: dict[str, Any]) -> None:
     render.note(f"  RESULT: {verdict}  ({report.get('duration_seconds', '?')}s)")
 
 
-# ---------------------------------------------------------------------------
-# benchmark
-# ---------------------------------------------------------------------------
-
 def benchmark_reliability(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
     """Measure the reliability properties of the running system."""
     from .. import benchmark
@@ -900,10 +868,6 @@ def benchmark_load(
     print(benchmark.render_load(results))
 
 
-# ---------------------------------------------------------------------------
-# knowledge
-# ---------------------------------------------------------------------------
-
 def knowledge_search(
     query: str = typer.Argument(..., help="What to search for."),
     top_k: int = typer.Option(5, "--top-k", help="How many documents to return."),
@@ -927,10 +891,6 @@ def knowledge_search(
         render.note(f"  type: {document['doc_type']}   path: {document['path']}")
         render.note(f"  {knowledge.excerpt(document, 400)}")
 
-
-# ---------------------------------------------------------------------------
-# traces
-# ---------------------------------------------------------------------------
 
 def traces(
     trace_id: str = typer.Argument(..., help="Trace id (32 hex characters)."),
@@ -1003,10 +963,6 @@ def traces(
                 f"{event.get('service'):<20} {event.get('event_code') or '-'}"
             )
 
-
-# ---------------------------------------------------------------------------
-# onboard
-# ---------------------------------------------------------------------------
 
 def onboard(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to nexus.config.json."),

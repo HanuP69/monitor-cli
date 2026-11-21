@@ -42,7 +42,6 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ingest", tags=["telemetry"])
 
-# A single batch is bounded so a runaway producer cannot exhaust memory.
 MAX_BATCH = 2000
 
 
@@ -104,10 +103,6 @@ def _check_batch(batch: list) -> None:
             detail=f"batch too large ({len(batch)}); the limit is {MAX_BATCH}",
         )
 
-
-# ---------------------------------------------------------------------------
-# Spans
-# ---------------------------------------------------------------------------
 
 @router.post("/spans")
 def ingest_spans(batch: SpanBatch) -> dict[str, Any]:
@@ -189,10 +184,6 @@ def get_trace(trace_id: str) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Log events
-# ---------------------------------------------------------------------------
-
 @router.post("/logs")
 def ingest_logs(batch: LogBatch) -> dict[str, Any]:
     """Ingest a batch of structured log events. Idempotent on `event_id`."""
@@ -231,10 +222,6 @@ def ingest_logs(batch: LogBatch) -> dict[str, Any]:
 
     return {"success": True, "accepted": inserted}
 
-
-# ---------------------------------------------------------------------------
-# Metric samples
-# ---------------------------------------------------------------------------
 
 @router.post("/metrics")
 def ingest_metrics(batch: MetricBatch) -> dict[str, Any]:

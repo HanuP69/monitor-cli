@@ -1,33 +1,4 @@
-"""Evidence collection.
-
-Given an incident, gather the evidence that bears on it. The collection is
-**deterministic** — it reads what happened — and it is deliberately
-separate from the reasoning, which is probabilistic.
-
-Separating them matters for two reasons. The reasoning can be evaluated
-without an incident (ADR 0006), and the evidence can be audited without
-trusting the reasoning.
-
-## What is collected
-
-| Kind | Source | What it establishes |
-| --- | --- | --- |
-| `metric` | the symptoms recorded when the incident was raised | what was breached, by how much, against what baseline |
-| `metric` | `metric_samples` (the durable series) | whether the signal was rising, flat, or spiked |
-| `dependency` | the service registry | which components could have caused this one to fail |
-| `trace` | `spans` | which requests were running through the affected component, and how long they took |
-
-The trace evidence is what makes request-level attribution possible even
-before the attribution engine exists: the collector looks at the spans
-belonging to the affected component in the window around the incident and
-reports the slowest ones. Those are the *candidate* trigger requests.
-
-## Rounds
-
-The collector supports a **wider** second round: a longer lookback and a
-larger trace budget. That is what the workflow's "the evidence is
-ambiguous, gather more" branch uses.
-"""
+"""Multi-round telemetry investigation and evidence assembly."""
 
 from __future__ import annotations
 
@@ -43,25 +14,14 @@ from .topology import RegistryTopology, TopologyProvider
 
 log = logging.getLogger(__name__)
 
-# How far back from the incident to look for evidence. A request that
-# triggered a failure happened *before* the failure was noticed, so the
-# window is asymmetric.
 LOOKBEHIND_SECONDS = 120
 LOOKAHEAD_SECONDS = 30
 
-# A wider net, for the second round.
 WIDE_LOOKBEHIND_SECONDS = 600
 WIDE_LOOKAHEAD_SECONDS = 120
 
-# How many trace spans to report as candidate trigger requests.
 MAX_TRACE_EVIDENCE = 5
 MAX_TRACE_EVIDENCE_WIDE = 20
-
-
-# `EvidenceItem` and `Collected` are defined in `nexus.evidence.models` and
-# imported above. They are re-exported here so that existing imports
-# (`from nexus.investigation import EvidenceItem`) keep working, and so the
-# evidence-provider interface and the collector share one shape.
 
 
 def _as_datetime(value) -> datetime:
@@ -69,10 +29,6 @@ def _as_datetime(value) -> datetime:
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     return datetime.now(timezone.utc)
 
-
-# ---------------------------------------------------------------------------
-# Collectors
-# ---------------------------------------------------------------------------
 
 def collect_symptom_evidence(conn, incident_id: str) -> list[EvidenceItem]:
     """The symptoms recorded when the incident was raised.
@@ -303,10 +259,6 @@ def collect_trace_evidence(conn, services: list[str], around: datetime,
     return items
 
 
-# ---------------------------------------------------------------------------
-# The fixture evidence provider
-# ---------------------------------------------------------------------------
-
 class FixtureEvidenceProvider:
     """The fixture stack's evidence provider.
 
@@ -348,10 +300,6 @@ class FixtureEvidenceProvider:
         return []
 
 
-# ---------------------------------------------------------------------------
-# One collection round
-# ---------------------------------------------------------------------------
-
 def collect(
     incident: dict[str, Any],
     *,
@@ -385,9 +333,6 @@ def collect(
         result.symptoms.extend(collect_symptom_evidence(conn, incident_id))
         result.evidence.extend(collect_topology_evidence(topology, service))
 
-        # A symptom's metric usually belongs to a different service from the
-        # one that reported it: `redis_latency` belongs to redis, not to the
-        # payment service that surfaced it.
         result.metric_pairs = sorted({
             (
                 str(item.payload.get("service") or item.payload.get("target") or service),
@@ -402,8 +347,6 @@ def collect(
             evidence_source.collect_metrics(conn, result.metric_pairs, detected_at, lookbehind)
         )
 
-        # The affected component and everything it depends on: the failure
-        # may be downstream of the component that reported it.
         affected = {service}
         for item in result.evidence:
             if item.kind == "dependency":
@@ -418,8 +361,6 @@ def collect(
             evidence_source.collect_logs(conn, result.affected, detected_at, wide=wider)
         )
 
-        # The graph itself comes from the provider, not from a file. A
-        # topology read from a file would be a second, divergent copy.
         for item in result.evidence:
             if item.kind != "dependency":
                 continue

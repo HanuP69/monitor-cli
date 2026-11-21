@@ -75,10 +75,6 @@ def _load(incident_id: str) -> dict:
         ))
 
 
-# --------------------------------------------------------------------------
-# The graph's shape
-# --------------------------------------------------------------------------
-
 def test_the_graph_has_the_three_branch_nodes():
     from nexus.workflow import build_graph
 
@@ -94,10 +90,6 @@ def test_the_route_function_picks_the_right_branch():
     assert route({"outcome": "knowledge_gap"}) == "report_gap"
     assert route({"outcome": "diagnosed"}) == "propose"
 
-
-# --------------------------------------------------------------------------
-# Branch 1: the investigation reaches a diagnosis
-# --------------------------------------------------------------------------
 
 def test_a_clear_diagnosis_produces_an_action(client):
     from nexus import workflow
@@ -133,15 +125,10 @@ def test_the_hypothesis_space_comes_from_the_registry(client):
     )
 
 
-# --------------------------------------------------------------------------
-# Branch 2: the knowledge gap
-# --------------------------------------------------------------------------
-
 def test_an_unknown_cause_is_reported_as_a_knowledge_gap(client):
     """The system must say when it does not know how to handle a cause."""
     from nexus import knowledge, workflow
 
-    # A cause with no vocabulary in the knowledge base.
     gap = knowledge.knowledge_gap("quantum-flux-leak", "order-service")
     assert gap is not None
     assert "quantum-flux-leak" in gap["reason"]
@@ -165,10 +152,6 @@ def test_the_search_finds_the_relevant_runbook():
     paths = [d["path"] for d in documents]
     assert any("redis" in p for p in paths), f"the relevant runbooks are {paths}"
 
-
-# --------------------------------------------------------------------------
-# Checkpointing and resume
-# --------------------------------------------------------------------------
 
 def test_the_workflow_is_checkpointed(client):
     """The checkpointer must record the workflow's progress.
@@ -234,8 +217,6 @@ def test_a_resumed_workflow_does_not_restart_from_scratch(client):
     before = saver.get_tuple(config)
     before_evidence = len(before.checkpoint["channel_values"].get("evidence") or [])
 
-    # Invoke again through the product path, which resumes from the
-    # checkpoint rather than starting a new pass.
     workflow.run(_load(incident_id))
 
     after = saver.get_tuple(config)
@@ -246,10 +227,6 @@ def test_a_resumed_workflow_does_not_restart_from_scratch(client):
         f"items became {after_evidence}"
     )
 
-
-# --------------------------------------------------------------------------
-# The action catalogue
-# --------------------------------------------------------------------------
 
 def test_the_action_catalogue_is_finite():
     """A finite catalogue is the whole point (ADR 0008)."""

@@ -1,27 +1,4 @@
-/**
- * Structured telemetry for the workload fixtures.
- *
- * This module used to publish metric snapshots to Redpanda. Nothing ever
- * consumed them: the agent engine had no Kafka consumer, and the monitor
- * scraped `/metrics` over HTTP. Kafka was therefore a write-only cost and a
- * false claim in the architecture diagram (docs/claims-audit.md §A1).
- *
- * What replaced it does two jobs:
- *
- *   1. **Log events** — structured JSON with the trace context attached,
- *      batched to NEXUS's ingest endpoint. This is what makes request
- *      attribution possible: a log line can be tied to the request that
- *      produced it.
- *
- *   2. **Metric samples** — bucketed and pushed to the ingest endpoint.
- *      These are the *durable* metric series. The monitoring daemon
- *      scrapes `/metrics` to detect, but it does not write the series:
- *      there must be exactly one writer, or two writers will fight over
- *      the same bucket.
- *
- * The services are fixtures, not product code. Their job is to produce a
- * realistic, traceable failure environment.
- */
+
 
 import crypto from 'crypto';
 import { context, trace } from './otel.js';
@@ -33,9 +10,6 @@ const METRIC_FLUSH_MS = Number(process.env.NEXUS_METRIC_FLUSH_MS || 2000);
 const METRIC_BUCKET_SECONDS = Number(process.env.NEXUS_METRIC_BUCKET_SECONDS || 10);
 const MAX_BATCH = 200;
 
-// ---------------------------------------------------------------------------
-// Batching
-// ---------------------------------------------------------------------------
 
 let logBuffer = [];
 let logTimer = null;
@@ -74,11 +48,8 @@ async function flushLogs() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Metric bucketing
-// ---------------------------------------------------------------------------
 
-const metricBuckets = new Map(); // "service|metric|bucket" -> accumulator
+const metricBuckets = new Map(); 
 let metricTimer = null;
 
 function bucketStart(timestampMs) {
@@ -153,14 +124,11 @@ async function flushMetrics() {
       body: JSON.stringify({ samples }),
     });
   } catch (err) {
-    // Metric loss is counted, not silently ignored.
+    
     droppedSpans += samples.length;
   }
 }
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
 
 function currentContext() {
   const span = trace.getSpan(context.active());
@@ -193,15 +161,11 @@ function emit(level, eventCode, message, fields = {}) {
   }
   scheduleLogFlush();
 
-  // Also emit to stdout, so `docker logs` remains useful.
+  
   process.stdout.write(JSON.stringify(record) + '\n');
 }
 
-/**
- * Emit a periodic metric snapshot into the durable series.
- * @param {string} serviceName
- * @param {Record<string, number>} metrics
- */
+
 export async function publishMetric(serviceName, metrics) {
   const now = Date.now();
   for (const [name, value] of Object.entries(metrics)) {
@@ -212,30 +176,17 @@ export async function publishMetric(serviceName, metrics) {
   scheduleMetricFlush();
 }
 
-/**
- * Emit a discrete system event.
- * @param {string} serviceName
- * @param {string} type
- * @param {string} message
- * @param {Record<string, unknown>} payload
- */
+
 export async function publishSystemEvent(serviceName, type, message, payload = {}) {
   emit('WARN', type, message, payload);
 }
 
-/**
- * Emit a structured error event.
- * @param {string} eventCode
- * @param {string} message
- * @param {Record<string, unknown>} fields
- */
+
 export async function publishError(eventCode, message, fields = {}) {
   emit('ERROR', eventCode, message, fields);
 }
 
-/**
- * Flush everything and report what was lost.
- */
+
 export async function flushTelemetry() {
   await Promise.all([flushLogs(), flushMetrics()]);
   return { dropped_logs: droppedLogs, dropped_metric_buckets: droppedSpans };

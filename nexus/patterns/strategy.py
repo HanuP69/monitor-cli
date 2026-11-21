@@ -96,9 +96,8 @@ class AgenticDiagnosisStrategy(IDiagnosisStrategy):
 
     def diagnose(self, service, symptoms=None, logs=None, topology=None,
                  signature_metrics=None, config_path=None, **kwargs):
-        # Best-effort: use agent-engine if available, otherwise Bayesian.
         try:
-            from agent_engine.graph import run as agent_run  # type: ignore
+            from agent_engine.graph import run as agent_run
             return agent_run(service=service, symptoms=symptoms, logs=logs, topology=topology)
         except Exception:
             return BayesianDiagnosisStrategy().diagnose(
@@ -114,8 +113,6 @@ class DiagnosisContext:
     def set_strategy(self, strategy: IDiagnosisStrategy) -> None:
         self.strategy = strategy
 
-    def switch_strategy(self, strategy: IDiagnosisStrategy) -> None:
-        self.set_strategy(strategy)
 
     def diagnose(self, *args, **kwargs) -> dict[str, Any]:
         return self.strategy.diagnose(*args, **kwargs)
@@ -127,7 +124,6 @@ class DiagnosisContext:
         return self.diagnose(*args, **kwargs)
 
 
-# Aliases.
 DiagnosisStrategy = IDiagnosisStrategy
 StrategyContext = DiagnosisContext
 

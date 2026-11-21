@@ -50,11 +50,8 @@ __all__ = [
     "TOPOLOGY_DOWNSTREAM_WEIGHT",
 ]
 
-# How much a downstream symptom contributes to its upstream cause.
 TOPOLOGY_DOWNSTREAM_WEIGHT = 2.8
 
-# How much a node is damped when its descendants are also anomalous — it is
-# more likely a symptom than a cause.
 SYMPTOM_DAMPING = 0.35
 
 
@@ -147,8 +144,6 @@ def infer_root_cause_topological(
         has_physical_drop = ("refuse" in raw_val or "exit" in raw_val or "pause" in raw_val
                              or "refuse" in err_msg or "timeout" in err_msg)
 
-        # **Inherited defect:** the floor of 1.0 means a metric that is not
-        # anomalous at all still contributes a full unit of weight.
         weight = max(log_z, 4.0 if has_physical_drop else 1.0)
 
         if primitive in ["ERRORS", "SATURATION"] or has_physical_drop:

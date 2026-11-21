@@ -46,7 +46,6 @@ def config_to_topology(config: dict[str, Any]) -> dict[str, list[str]]:
         if dst not in topology[src]:
             topology[src].append(dst)
 
-    # Allow a compact `dependencies` form too.
     for node in config.get("nodes", []) or []:
         if not isinstance(node, dict):
             continue

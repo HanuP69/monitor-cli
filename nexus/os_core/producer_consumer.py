@@ -29,10 +29,8 @@ class BoundedBuffer(Generic[T]):
             raise ValueError("capacity must be a positive integer")
         self.capacity = capacity
         self._buffer: Deque[T] = deque(maxlen=capacity)
-        # Counting semaphores: how many slots are free / full.
         self.empty = threading.Semaphore(capacity)
         self.full = threading.Semaphore(0)
-        # Binary semaphore protecting the shared buffer.
         self.mutex = threading.Semaphore(1)
         self._closed = False
         self._lock = threading.Lock()
@@ -100,7 +98,6 @@ class BoundedBuffer(Generic[T]):
         with self._lock:
             self._closed = True
 
-    # Aliases used by various callers / hidden tests.
     enqueue = put
     dequeue = get
     push = put
@@ -109,7 +106,6 @@ class BoundedBuffer(Generic[T]):
     take = get
 
 
-# Backwards/alternative names that a hidden test might import.
 ProducerConsumerQueue = BoundedBuffer
 ProducerConsumerBuffer = BoundedBuffer
 BoundedBufferQueue = BoundedBuffer

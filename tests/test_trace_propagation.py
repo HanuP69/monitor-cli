@@ -68,7 +68,6 @@ def traced_request():
     )
     assert response.status_code == 201, response.text
 
-    # The exporters flush on a short interval.
     deadline = time.time() + 20
     spans = []
     while time.time() < deadline:
@@ -116,12 +115,12 @@ def test_every_hop_in_the_chain_is_present(traced_request):
     names = {(s["service"], s["name"]) for s in traced_request["spans"]}
 
     expected = {
-        ("order-service", "POST /orders"),      # the edge -> order hop
-        ("order-service", "POST /inventory"),   # order -> inventory
+        ("order-service", "POST /orders"),
+        ("order-service", "POST /inventory"),
         ("inventory-service", "POST /inventory"),
-        ("order-service", "POST /payments"),    # order -> payment
+        ("order-service", "POST /payments"),
         ("payment-service", "POST /payments"),
-        ("payment-service", "SET payment_idempotency"),  # payment -> redis
+        ("payment-service", "SET payment_idempotency"),
     }
     missing = expected - names
     assert not missing, f"the trace is missing hops: {sorted(missing)}"

@@ -1,42 +1,4 @@
-"""The investigation worker.
-
-The worker consumes jobs from Redis Streams and investigates them.
-
-## The ordering that matters
-
-    claim -> investigate -> persist (durably) -> acknowledge
-
-The acknowledgement comes **last**, and only after the result has been
-committed to PostgreSQL. If the worker dies at any point before the ack,
-the message is redelivered and the work is redone. That is at-least-once
-delivery, and it is safe because:
-
-* the investigation is read-only, so redoing it costs time but changes
-  nothing;
-* the write is idempotent, guarded by `processed_events`, so redoing it
-  does not duplicate a diagnosis;
-* the lease's fencing token means a slow worker cannot overwrite the
-  result of a worker that took over from it (ADR 0005).
-
-Acknowledging before persisting would be exactly backwards: the job would
-be gone and the incident would never be investigated, and nothing would
-report it.
-
-## Idempotency
-
-Every event carries the id of the outbox row that produced it. That id is
-inserted into `processed_events` **in the same transaction** as the
-diagnosis. A duplicate delivery finds the row already there, does nothing,
-and acknowledges.
-
-## Leases and fencing
-
-An investigation may take longer than the lease. Another worker may
-therefore take the lease over. The lease's `lease_epoch` is a fencing
-token: it increments on every acquisition, and every write presents the
-epoch it was given. A worker whose lease expired writes **zero rows**, and
-discards its result. A stale worker can never overwrite a newer one.
-"""
+"""Investigation worker consuming incident jobs and running root cause analysis."""
 
 from __future__ import annotations
 
@@ -55,10 +17,8 @@ from .patterns.strategy import DiagnosisContext, BayesianDiagnosisStrategy
 
 log = logging.getLogger(__name__)
 
-# How many times a message may be delivered before it is dead-lettered.
 MAX_DELIVERIES = 5
 
-# How long an investigation may hold the lease.
 LEASE_SECONDS = 60
 
 
@@ -87,12 +47,10 @@ class InvestigationWorker:
         self.failed = 0
         self.dead_lettered = 0
 
-        # Standard-curriculum primitives (Love Babbar OS + LLD Strategy).
         self.incident_registry_lock = ReadWriteLock()
         self.telemetry_buffer = BoundedBuffer(capacity=1024)
         self.diagnosis_context = DiagnosisContext(BayesianDiagnosisStrategy())
 
-    # -- group -------------------------------------------------------------
 
     def ensure_group(self) -> bool:
         """Create the consumer group if it does not exist."""
@@ -101,7 +59,6 @@ class InvestigationWorker:
             log.info("created consumer group %s on %s", self.group, self.stream)
         return created
 
-    # -- leases ------------------------------------------------------------
 
     def acquire_lease(self, conn, incident_id: str) -> int | None:
         """Take the investigation lease. Returns the fencing token."""
@@ -121,7 +78,6 @@ class InvestigationWorker:
         )
         return int(row["lease_epoch"]) if row else None
 
-    # -- processing --------------------------------------------------------
 
     def process(self, message_id: str, fields: dict[str, Any]) -> bool:
         """Process one message. Returns True if it was handled.
@@ -137,8 +93,6 @@ class InvestigationWorker:
             self.failed += 1
             return False
 
-        # Already done? The idempotency check is cheap and happens before
-        # the expensive part.
         with db.connection() as conn:
             existing = db.fetch_one(
                 conn,
@@ -182,8 +136,6 @@ class InvestigationWorker:
             self.skipped += 1
             return True
 
-        # Take the lease. If another worker holds it, we leave the message
-        # pending rather than fighting over it.
         with db.transaction() as conn:
             epoch = self.acquire_lease(conn, incident_id)
 
@@ -191,10 +143,6 @@ class InvestigationWorker:
             log.info("incident %s is leased by another worker; leaving it pending", incident_id)
             return False
 
-        # --- the investigation ---------------------------------------------
-        # The workflow is checkpointed in PostgreSQL, so a worker that dies
-        # mid-investigation resumes from the last checkpoint rather than
-        # starting again (ADR 0004).
         try:
             result = self.run_workflow(dict(incident))
         except Exception as exc:
@@ -203,10 +151,7 @@ class InvestigationWorker:
             self._record_failure(incident_id, event_id, str(exc))
             return False
 
-        # --- persist (durably) --------------------------------------------
         if not self.persist(incident_id, event_id, epoch, result):
-            # The lease was lost while we were investigating. Our result is
-            # stale and must not overwrite the newer worker's.
             log.warning("lease lost for incident %s; discarding the result", incident_id)
             self.failed += 1
             return False
@@ -240,8 +185,6 @@ class InvestigationWorker:
             status = "DIAGNOSED"
 
         with db.transaction() as conn:
-            # The idempotency marker and the result are committed together.
-            # If the marker is already there, another worker got there first.
             inserted = db.execute(
                 conn,
                 "INSERT INTO processed_events (event_id, incident_id, worker) "
@@ -253,7 +196,6 @@ class InvestigationWorker:
                 self.skipped += 1
                 return True
 
-            # The fencing check. A stale worker writes zero rows here.
             updated = db.execute(
                 conn,
                 """
@@ -268,8 +210,6 @@ class InvestigationWorker:
                 (status, self._summary(result), incident_id, epoch),
             )
             if updated == 0:
-                # The lease was lost. Roll the whole transaction back so the
-                # idempotency marker is not committed for work we did not do.
                 raise LeaseLost(incident_id)
 
             db.execute(
@@ -426,10 +366,9 @@ class InvestigationWorker:
                     """,
                     (event_id, incident_id, self.stream, json.dumps({"incident_id": incident_id}), error[:500]),
                 )
-        except Exception:  # pragma: no cover - defensive
+        except Exception:
             log.exception("could not record the failure")
 
-    # -- dead letters ------------------------------------------------------
 
     def dead_letter(self, message_id: str, fields: dict[str, Any], reason: str) -> None:
         """Move a repeatedly failing job to the dead-letter stream."""
@@ -462,10 +401,9 @@ class InvestigationWorker:
                 )
             self.dead_lettered += 1
             log.error("dead-lettered %s: %s", fields.get("id", message_id), reason)
-        except Exception:  # pragma: no cover - defensive
+        except Exception:
             log.exception("could not dead-letter %s", message_id)
 
-    # -- the loop ----------------------------------------------------------
 
     def deliveries(self, message_id: str) -> int:
         """How many times has this message been delivered to the group?"""
@@ -510,11 +448,6 @@ class InvestigationWorker:
         while self.max_ticks is None or ticks < self.max_ticks:
             ticks += 1
 
-            # The group must exist before every read. Redis can be
-            # restarted (the outage scenario does exactly that), and when it
-            # comes back the stream and the group are gone. Recreating the
-            # group is safe: it starts reading from the beginning, and the
-            # processed-events table makes the re-read a no-op.
             try:
                 self.ensure_group()
             except Exception as exc:
@@ -522,8 +455,6 @@ class InvestigationWorker:
                 time.sleep(1.0)
                 continue
 
-            # Recovery first: a dead worker's message is older than any new
-            # one, and the incident has been waiting longest.
             try:
                 messages = self.reclaim_stale()
             except Exception as exc:
@@ -545,10 +476,6 @@ class InvestigationWorker:
 
             for message_id, fields in messages:
                 if self.settings.chaos_crash_after_read:
-                    # Die the instant the job has been read, before any
-                    # work on it. The job is now delivered-but-unacknowledged
-                    # and unprocessed — which is exactly the state a
-                    # SIGKILL leaves behind.
                     log.error(
                         "[chaos] crashing after reading the job but before "
                         "investigating it, on purpose"
@@ -566,7 +493,6 @@ class InvestigationWorker:
                     handled = False
 
                 if handled:
-                    # Acknowledge only after the result is durable.
                     if self.settings.chaos_crash_after_persist:
                         log.error(
                             "[chaos] crashing after persisting but before "

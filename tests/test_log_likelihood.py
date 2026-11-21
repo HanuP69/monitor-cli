@@ -7,7 +7,6 @@ from nexus_core.engine import Evidence, diagnose
 
 def test_fatal_log_is_stronger_than_warn():
     topo = {"a": ["b"], "b": []}
-    # Same metric evidence in both; only the log severity differs.
     base_metric = Evidence(
         kind="metric", component="b", source="b",
         observed_value=10.0, baseline_value=1.0, z=5.0,
@@ -25,7 +24,6 @@ def test_fatal_log_is_stronger_than_warn():
     v_fatal = diagnose("a", [base_metric, fatal], topo)
     v_warn = diagnose("a", [base_metric, warn], topo)
 
-    # Both should pick b; the fatal case should be at least as confident.
     assert v_fatal.root_cause == "b"
     assert v_warn.root_cause == "b"
     assert (v_fatal.confidence or 0) >= (v_warn.confidence or 0)

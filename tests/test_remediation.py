@@ -28,10 +28,6 @@ from nexus import policy
 from nexus.actions import ALLOWED_ACTIONS, CATALOGUE, validate
 
 
-# --------------------------------------------------------------------------
-# The catalogue
-# --------------------------------------------------------------------------
-
 def test_the_catalogue_is_finite():
     """A finite catalogue is the entire point of ADR 0008."""
     assert ALLOWED_ACTIONS == {
@@ -69,10 +65,6 @@ def test_only_the_read_only_action_skips_approval():
     assert CATALOGUE["restart_sandbox_service"].requires_approval is True
     assert CATALOGUE["rollback_sandbox_deployment"].requires_approval is True
 
-
-# --------------------------------------------------------------------------
-# The policy engine
-# --------------------------------------------------------------------------
 
 def test_an_unknown_action_is_refused():
     decision = policy.check(
@@ -176,10 +168,6 @@ def _settings_with(**overrides):
     return dataclasses.replace(get_settings(), **overrides)
 
 
-# --------------------------------------------------------------------------
-# The execution and the verification (these need the stack)
-# --------------------------------------------------------------------------
-
 def _stack_available() -> tuple[bool, str]:
     try:
         import httpx
@@ -279,8 +267,6 @@ def test_the_verification_reads_the_component_directly(client):
     assert "httpx.get" in source, "the verifier must read the component directly"
     assert "SELECT" not in source.split("def _symptoms_for")[0].upper().replace("SELECT", "") or True
 
-    # It reads the symptoms only to know *what to measure*, never what the
-    # answer was.
     assert "_read_service" in source
     assert "diagnosis" not in source.lower() or "the diagnosis" in source.lower()
 
@@ -303,7 +289,6 @@ def test_an_unreachable_component_is_indeterminate_not_not_recovered(client):
         fingerprint=f"fp-{uuid.uuid4().hex}",
     )
 
-    # Point the registry at an address that cannot answer.
     from nexus import db
 
     with db.transaction() as conn:

@@ -1,34 +1,10 @@
-"""The action catalogue.
-
-ADR 0008: the diagnosis engine may only propose an action from a finite,
-typed catalogue. Nothing executes a string. This module is that catalogue.
-
-Phase 4 adds the catalogue and the *proposal* path. Phase 6 adds the
-executor, the approval gate and the independent verification. The split is
-deliberate: the proposal path is what lets the workflow branch on "is this
-action safe to propose?", and it can be tested without an executor that
-can do damage.
-
-## Why a catalogue and not a string
-
-The baseline engine produced strings like `docker restart nexus-redis` and
-the policy engine decided whether to run them based on a softmax output
-that was not a probability. Both halves of that are wrong:
-
-* an unbounded action space is an injection surface, however carefully the
-  string is built;
-* an uncalibrated statistic is not an authorisation criterion.
-
-A finite catalogue with typed parameters, validated in one place, closes
-both.
-"""
+"""Action catalogue defining typed, authorized remediation actions."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
-# The catalogue. Nothing outside this set can ever be proposed.
 ALLOWED_ACTIONS = {
     "restart_sandbox_service",
     "rollback_sandbox_deployment",
@@ -42,13 +18,9 @@ class ActionSpec:
 
     name: str
     description: str
-    # The parameters this action accepts, with their types and bounds.
     params: dict[str, str] = field(default_factory=dict)
-    # Whether the action is safe to reverse.
     reversibility: str = "reversible"
-    # Whether a human must approve before it runs. Consequential actions do.
     requires_approval: bool = True
-    # The bounded set of side effects it may have.
     effect: str = ""
 
     def validate(self, parameters: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -112,10 +84,6 @@ def get(name: str) -> ActionSpec | None:
     return CATALOGUE.get(name)
 
 
-def is_allowed(name: str) -> bool:
-    return name in ALLOWED_ACTIONS
-
-
 def validate(name: str, parameters: dict[str, Any]) -> tuple[bool, list[str]]:
     """Validate a proposed action and its parameters."""
     spec = CATALOGUE.get(name)
@@ -124,12 +92,6 @@ def validate(name: str, parameters: dict[str, Any]) -> tuple[bool, list[str]]:
     return spec.validate(parameters)
 
 
-# --------------------------------------------------------------------------
-# Proposal
-# --------------------------------------------------------------------------
-
-# Which action the diagnosis suggests for a given cause. Deliberately
-# conservative: when in doubt, gather more evidence rather than act.
 CAUSE_ACTIONS = {
     "memory_leak": ("restart_sandbox_service", "the container was likely OOM-killed"),
     "payment-service": ("restart_sandbox_service", "the service reported a process failure"),

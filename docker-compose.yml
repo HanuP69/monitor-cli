@@ -1,22 +1,3 @@
-# NEXUS local environment.
-#
-# The stack has three layers, and it matters which is which:
-#
-#   INFRASTRUCTURE (state)     postgres, redis
-#   PRODUCT (the system)       api
-#   FIXTURES (the workload)    nginx, order-service, payment-service, inventory-service
-#
-# The workload layer is not part of NEXUS. It exists so that failures can
-# be injected reproducibly — a killed container, an OOM, a stalled upstream.
-# Keeping it in a separate compose project would be tidier, but sharing one
-# network is what lets NGINX reach the services by name and lets the
-# services reach the ingest endpoint, so they live together.
-#
-# Removed from the baseline: MongoDB, Redpanda/Kafka, Qdrant.
-#   - MongoDB  : superseded by PostgreSQL (ADR 0001)
-#   - Redpanda : write-only, no consumer existed (ADR 0002)
-#   - Qdrant   : pgvector replaces it once retrieval equivalence is shown
-#                (docs/claims-audit.md G3)
 
 name: nexus
 
@@ -80,11 +61,6 @@ services:
     build:
       context: .
       dockerfile: docker/api/Dockerfile
-    # The API, the relay and the worker are the same image. Giving each
-    # service its own `build:` makes compose derive a separate image name
-    # per service -- and then `docker compose build api` rebuilds only the
-    # API, leaving the worker running the previous build. That is a build
-    # that reports success and ships the wrong code.
     image: nexus-api:latest
     container_name: nexus-api
     restart: unless-stopped
@@ -101,8 +77,6 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      # The knowledge base is read at runtime; mount it so a document added
-      # on the host is visible without rebuilding the image.
       - ./knowledge:/app/knowledge:ro
 
   nginx:
@@ -117,16 +91,8 @@ services:
       order-service:
         condition: service_healthy
 
-  # The outbox relay: moves committed events into Redis Streams.
-  #
-  # It is a separate process from the API on purpose. The API must stay
-  # responsive; the relay may block on a database or a broker for as long
-  # as it likes without affecting anyone. Restarting or replacing it does
-  # not touch the request path.
   relay:
     image: nexus-api:latest
-    # The image's health check targets the API's HTTP endpoint,
-    # which only the API serves.
     healthcheck:
       disable: true
     container_name: nexus-relay
@@ -140,19 +106,8 @@ services:
       api:
         condition: service_healthy
 
-  # The investigation worker: claims a job, investigates it, persists the
-  # result, and only then acknowledges it.
-  #
-  # Scale this to demonstrate that parallelism is safe: two workers must
-  # never investigate the same incident twice, and a worker that dies
-  # mid-investigation must not corrupt the result.
-  # The monitoring daemon: it probes every node, maintains the robust
-  # baselines, and raises incidents. It is a separate process from the
-  # operator's CLI on purpose — the daemon watches while the operator acts.
   monitor:
     image: nexus-api:latest
-    # The image's health check targets the API's HTTP endpoint,
-    # which only the API serves.
     healthcheck:
       disable: true
     container_name: nexus-monitor
@@ -171,13 +126,8 @@ services:
 
   worker:
     image: nexus-api:latest
-    # The image's health check targets the API's HTTP endpoint,
-    # which only the API serves.
     healthcheck:
       disable: true
-    # Deliberately no container_name: compose refuses to scale a service
-    # with a fixed name, and the load benchmark needs to run two and four
-    # of these. The containers are nexus-worker-1, nexus-worker-2, ...
     restart: unless-stopped
     command: ["nexus", "worker", "start", "--name", "worker-1"]
     environment:

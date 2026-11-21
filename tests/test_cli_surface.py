@@ -19,7 +19,6 @@ import pytest
 import typer
 from typer.main import get_command
 
-# Every command the baseline Node CLI registered in cli/bin/nexus.js.
 BASELINE_COMMANDS = {
     "auth",
     "status",
@@ -31,10 +30,8 @@ BASELINE_COMMANDS = {
     "monitor",
 }
 
-# Baseline `auth` sub-commands.
 BASELINE_AUTH_SUBCOMMANDS = {"register", "login", "logout", "whoami"}
 
-# Baseline flags on `evaluate`.
 BASELINE_EVALUATE_FLAGS = {"--dataset", "--count"}
 
 
@@ -60,10 +57,6 @@ def _sub(command, path: list[str]):
         command = command.commands[part]
     return command
 
-
-# ---------------------------------------------------------------------------
-# Baseline parity
-# ---------------------------------------------------------------------------
 
 def test_baseline_top_level_commands_are_present(root_command):
     registered = _names(root_command)
@@ -92,10 +85,6 @@ def test_monitor_subcommands_present(root_command):
     assert {"start", "status"} <= registered
 
 
-# ---------------------------------------------------------------------------
-# Contract additions
-# ---------------------------------------------------------------------------
-
 def test_contract_commands_are_present(root_command):
     """Commands the frozen contract adds on top of the baseline."""
     registered = _names(root_command)
@@ -111,10 +100,6 @@ def test_every_read_command_accepts_json_output(root_command):
     assert "--json" in _opts(_sub(root_command, ["incidents", "show"]))
     assert "--json" in _opts(_sub(root_command, ["evaluate"]))
 
-
-# ---------------------------------------------------------------------------
-# The Node CLI is gone
-# ---------------------------------------------------------------------------
 
 def test_node_cli_has_been_removed(repo_root: Path):
     """Phase 1 deleted the Node CLI. Its behaviour is covered by the Typer
@@ -141,10 +126,6 @@ def test_kafka_javascript_client_has_been_removed(repo_root: Path):
         assert not re.search(r"""(?:from|require\()\s*['"]kafkajs['"]""", text), path.name
         assert "producer.send" not in text, path.name
 
-
-# ---------------------------------------------------------------------------
-# Behaviour
-# ---------------------------------------------------------------------------
 
 def test_session_file_location_is_preserved():
     """An operator who used the baseline CLI stays logged in after the port:
@@ -183,3 +164,12 @@ def test_cli_reads_the_gateway_base_url_from_config(repo_root: Path):
     assert "get_api_url" in client
     assert "NEXUS_API_URL" in client
     assert "NEXUS_GATEWAY_URL" in client
+
+
+def test_bus_worker_identity_format():
+    from nexus.bus import worker_identity
+    ident = worker_identity()
+    assert ":" in ident
+    host_part, pid_part = ident.split(":", 1)
+    assert len(host_part) > 0
+    assert pid_part.isdigit()

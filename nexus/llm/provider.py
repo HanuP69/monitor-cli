@@ -153,7 +153,6 @@ def get_default_llm_provider() -> LLMProvider:
         return AnthropicProvider()
     if os.environ.get("OPENAI_API_KEY"):
         return OpenAIProvider()
-    # Ollama is local and keyless; only try it if explicitly reachable.
     if os.environ.get("OLLAMA_HOST"):
         return OllamaProvider()
     return MockLLMProvider()

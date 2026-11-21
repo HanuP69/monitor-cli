@@ -28,8 +28,6 @@ from .engine import Evidence, transitive_dependencies
 
 __all__ = ["rule_based_diagnose", "rule_based_multi_hop_diagnose", "BASELINE_CONFIDENCE"]
 
-# The confidence a human would assert. Deliberately not 1.0, and
-# deliberately not calibrated.
 BASELINE_CONFIDENCE = 0.8
 
 
@@ -68,7 +66,6 @@ def rule_based_diagnose(
             "abstainReason": "no evidence",
         }
 
-    # Group by component and take the worst observation in each.
     worst: dict[str, float] = {}
     for item in evidence:
         component = item.component
@@ -84,12 +81,8 @@ def rule_based_diagnose(
             "abstainReason": "no evidence",
         }
 
-    # The component with the worst symptom is the prime suspect.
     suspect = max(worst.items(), key=lambda kv: kv[1])[0]
 
-    # Rule: if the suspect has a symptomatic dependency, that dependency is
-    # the cause — the suspect is reporting someone else's failure.
-    # ONE hop only: this is what makes it a baseline.
     cause = suspect
     for dependency in topology.get(suspect, []):
         if dependency in worst:
@@ -160,7 +153,6 @@ def rule_based_multi_hop_diagnose(
 
     suspect = max(worst.items(), key=lambda kv: kv[1])[0]
 
-    # Walk transitive dependencies of the prime suspect
     deps = transitive_dependencies(suspect, topology)
     symptomatic_deps = [d for d in deps if d in worst]
 
@@ -170,7 +162,6 @@ def rule_based_multi_hop_diagnose(
     else:
         cause = suspect
 
-    # Adaptive confidence based on severity margin
     severities = sorted(worst.values(), reverse=True)
     if len(severities) >= 2 and severities[0] > 0:
         ratio = (severities[0] - severities[1]) / severities[0]

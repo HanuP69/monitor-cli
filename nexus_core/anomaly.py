@@ -126,12 +126,6 @@ class AnomalyDetector:
     def _verdict(self, robust_result: ZScore, ewma_result: ZScore, value: float) -> Verdict:
         direction = self._direction(robust_result.deviation)
 
-        # Two distinct kinds of "not usable":
-        #   - not enough history: there is no baseline at all, so there is
-        #     no evidence either way;
-        #   - a flat window: the dispersion is zero, so the *statistical*
-        #     test is undefined — but a large absolute deviation is still
-        #     meaningful, and must not be swallowed.
         if robust_result.samples < self.min_samples:
             return Verdict(
                 is_anomaly=False,
@@ -147,30 +141,16 @@ class AnomalyDetector:
                 usable=False,
             )
 
-        # A deviation of exactly zero is never material, whatever the
-        # threshold is: a flat signal that has not moved is not a fault.
-        # Without this, a metric with a constant value raises an incident on
-        # every single sample.
         material = (
             abs(robust_result.deviation) > 0
             and abs(robust_result.deviation) >= self.min_abs_deviation
         )
 
         if not robust_result.usable:
-            # Flat window. The z-score is undefined, so the absolute deviation
-            # is the only usable evidence — and it must be MATERIAL, not just
-            # nonzero. A 5 MB wobble on a 21 MB heap is not a leak; it is
-            # the process doing normal work.
-            #
-            # The threshold is the larger of the configured floor and half
-            # the baseline magnitude. The latter is what makes a flat window
-            # conservative rather than trigger-happy.
             flat_threshold = max(
                 self.min_abs_deviation,
                 abs(robust_result.baseline) * 0.5,
             )
-            # A deviation of exactly zero is never material, even if the
-            # threshold is zero: a signal that has not moved is not a fault.
             material = (
                 abs(robust_result.deviation) > 0
                 and abs(robust_result.deviation) >= flat_threshold
@@ -206,11 +186,8 @@ class AnomalyDetector:
                 usable=False,
             )
 
-        # Both a statistical breach and a material absolute deviation.
         statistical = abs(robust_result.z) >= self.sigma_threshold
 
-        # The EWMA control limit is the second opinion: it is slower to
-        # react but much less prone to firing on a single outlier.
         limit = ewma_control_limit(
             max(ewma_result.sigma, self.min_sigma), ewma_result.samples, self.alpha
         )

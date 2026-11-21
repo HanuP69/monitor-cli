@@ -44,10 +44,8 @@ __all__ = [
 DEFAULT_ALPHA = 0.70
 DEFAULT_BETA = 0.30
 
-# |P_math_top - P_llm_top| above this is a disagreement.
 DISAGREEMENT_DELTA = 0.35
 
-# Abstention thresholds, kept in sync with engine.py.
 ABSTAIN_MARGIN = 0.20
 ABSTAIN_FLOOR = 0.35
 
@@ -146,7 +144,6 @@ def fuse(
 
     llm = llm_candidates or {}
 
-    # Learned prior (uniform by default — the honest choice).
     overrides = prior_overrides or {}
     raw_priors = {h: overrides.get(h, 1.0) for h in space}
     prior_total = sum(raw_priors.values()) or len(space)
@@ -156,7 +153,6 @@ def fuse(
     for hypothesis in space:
         p_math = float((math_candidates or {}).get(hypothesis, 0.0))
         p_llm = float(llm.get(hypothesis, 0.0))
-        # Clamp to avoid log(0).
         p_math = max(p_math, 1e-12)
         p_llm = max(p_llm, 1e-12)
         log_p = alpha * math.log(p_math) + beta * math.log(p_llm) + math.log(priors[hypothesis])
@@ -176,7 +172,6 @@ def fuse(
 
     disagree = disagreement(math_candidates or {}, llm)
 
-    # Abstention.
     abstained = False
     reason = None
     if top_posterior < abstain_floor:
@@ -192,9 +187,6 @@ def fuse(
             f"(margin {margin:.3f}, below {abstain_margin:.2f})"
         )
 
-    # A disagreement is reported but does not by itself abstain — the
-    # supervisor decides whether to gather more evidence or abstain. The
-    # verdict carries the flag so the caller can route.
     root_cause = None if abstained else top
 
     return FusedVerdict(

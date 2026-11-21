@@ -46,10 +46,6 @@ def _iso(offset_seconds: float = 0.0) -> str:
     return (datetime.now(timezone.utc) + timedelta(seconds=offset_seconds)).isoformat()
 
 
-# --------------------------------------------------------------------------
-# Spans
-# --------------------------------------------------------------------------
-
 def test_a_span_is_ingested_and_can_be_read_back(api):
     trace_id = uuid.uuid4().hex
     span_id = uuid.uuid4().hex[:16]
@@ -142,10 +138,6 @@ def test_an_oversized_batch_is_rejected(api):
     assert response.status_code == 413
 
 
-# --------------------------------------------------------------------------
-# Log events
-# --------------------------------------------------------------------------
-
 def test_a_log_event_is_ingested_with_its_trace_context(api):
     trace_id = uuid.uuid4().hex
     event_id = str(uuid.uuid4())
@@ -190,10 +182,6 @@ def test_re_ingesting_a_log_event_does_not_duplicate_it(api):
     assert len(trace["events"]) == 1
 
 
-# --------------------------------------------------------------------------
-# Metric samples
-# --------------------------------------------------------------------------
-
 def test_a_metric_sample_is_ingested_and_read_back(api):
     service = f"test-{uuid.uuid4().hex[:8]}"
     metric = "latency_ms"
@@ -229,10 +217,6 @@ def test_re_ingesting_a_metric_sample_updates_rather_than_duplicates(api):
     assert len(matching) == 1
     assert matching[0]["count"] == 5
 
-
-# --------------------------------------------------------------------------
-# Cardinality
-# --------------------------------------------------------------------------
 
 def test_metric_samples_carry_no_request_level_labels(api):
     """A metric label must never contain a trace id or a request id.

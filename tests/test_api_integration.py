@@ -83,10 +83,6 @@ def as_operator(operator):
         yield c
 
 
-# ---------------------------------------------------------------------------
-# Health and topology
-# ---------------------------------------------------------------------------
-
 def test_health_reports_both_dependencies(client):
     health = client.health()
     assert health["status"] in {"UP", "DEGRADED"}
@@ -98,10 +94,6 @@ def test_service_registry_is_seeded(client):
     services = {s["id"] for s in client.services()["data"]}
     assert {"gateway", "order-service", "payment-service", "redis", "postgres"} <= services
 
-
-# ---------------------------------------------------------------------------
-# Auth
-# ---------------------------------------------------------------------------
 
 def test_register_login_and_whoami(client, operator, as_operator):
     who = as_operator.whoami()
@@ -149,14 +141,10 @@ def test_password_hashing_is_not_plaintext():
 
     salt, digest = hash_password("correct horse battery staple")
     assert digest != "correct horse battery staple"
-    assert len(digest) == 128  # 64 bytes hex
+    assert len(digest) == 128
     assert verify_password("correct horse battery staple", salt, digest)
     assert not verify_password("wrong", salt, digest)
 
-
-# ---------------------------------------------------------------------------
-# The outbox guarantee
-# ---------------------------------------------------------------------------
 
 def test_incident_and_pending_event_are_committed_together(client, operator, as_operator):
     from nexus import db
@@ -225,10 +213,6 @@ def test_one_open_incident_per_condition(client, operator, as_operator):
     assert len(rows) == 1
 
 
-# ---------------------------------------------------------------------------
-# The dossier
-# ---------------------------------------------------------------------------
-
 def test_timeline_evidence_and_diagnosis_are_persisted(client, operator, as_operator):
     from nexus import db
 
@@ -256,7 +240,6 @@ def test_timeline_evidence_and_diagnosis_are_persisted(client, operator, as_oper
     assert dossier["diagnosis"]["rootCause"] == "redis"
     assert dossier["diagnosis"]["confidence"] == pytest.approx(0.71)
 
-    # The evidence must carry provenance, not just a payload.
     item = dossier["evidence"]["log"][0]
     provenance = item["provenance"]
     assert provenance["source"] == "otel:payment-service"
@@ -286,10 +269,6 @@ def test_incident_filters_work(client, operator, as_operator):
     filtered = as_operator.incidents(severity="CRITICAL")["data"]
     assert all(i["severity"] == "CRITICAL" for i in filtered)
 
-
-# ---------------------------------------------------------------------------
-# Outbox relay readiness
-# ---------------------------------------------------------------------------
 
 def test_outbox_rows_are_claimable_in_batches():
     """The relay (Phase 3) will claim unpublished rows with FOR UPDATE SKIP

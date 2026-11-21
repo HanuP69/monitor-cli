@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 
-# Python dependencies declared by agent-engine/requirements.txt.
 PY_REQUIREMENTS = {
     "fastapi",
     "uvicorn",
@@ -32,11 +31,6 @@ PY_REQUIREMENTS = {
     "langchain-core",
 }
 
-# Node dependencies declared by the workload fixtures. The gateway and the
-# CLI were Node projects and were removed in Phase 1 (ADR 0010).
-#
-# The OpenTelemetry packages are the real SDK, used for context propagation
-# and span creation (ADR 0007). The exporter is ours: there is no collector.
 SERVICES_PACKAGE = {
     "@opentelemetry/api",
     "@opentelemetry/core",
@@ -49,10 +43,6 @@ SERVICES_PACKAGE = {
     "ioredis",
 }
 
-
-# --------------------------------------------------------------------------
-# Python
-# --------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
 def py_requirements(repo_root: Path) -> set[str]:
@@ -98,10 +88,6 @@ def test_langgraph_is_used_by_the_workflow(repo_root: Path):
     assert "compile()" in graph
 
 
-# --------------------------------------------------------------------------
-# Node
-# --------------------------------------------------------------------------
-
 def _node_deps(repo_root: Path, relative: str) -> set[str]:
     import json
 
@@ -132,7 +118,6 @@ def test_kafka_is_gone_from_the_workload_fixtures(repo_root: Path):
 
     for path in services_dir.glob("*.js"):
         text = path.read_text(encoding="utf-8")
-        # Check for real usage, not for mentions in explanatory comments.
         assert not re.search(r"""(?:from|require\()\s*['"]kafkajs['"]""", text), path.name
         assert not re.search(r"new\s+Kafka\s*\(", text), path.name
         assert not re.search(r"producer\.send", text), path.name
@@ -158,7 +143,6 @@ def test_the_fixtures_use_the_real_opentelemetry_sdk(repo_root: Path):
     assert "propagation.extract" in otel
     assert "NodeTracerProvider" in otel
 
-    # There is no collector: the exporter writes to our own ingest endpoint.
     assert "api/ingest/spans" in otel
     assert "otlp" not in otel.lower(), "the design is to avoid a collector"
 
@@ -174,10 +158,6 @@ def test_the_fixtures_never_swallow_telemetry_errors(repo_root: Path):
     assert "diag.setLogger" in otel
     assert "[otel:error]" in otel
 
-
-# --------------------------------------------------------------------------
-# Compose
-# --------------------------------------------------------------------------
 
 def test_compose_declares_the_reduced_two_service_stack(repo_root: Path):
     """The runtime stack is PostgreSQL (with pgvector) and Redis.
@@ -206,10 +186,6 @@ def test_postgres_is_the_durable_store(repo_root: Path):
                   "metric_samples", "processed_events", "dead_letters"):
         assert f"CREATE TABLE IF NOT EXISTS {table}" in schema, table
 
-
-# --------------------------------------------------------------------------
-# Documentation consistency
-# --------------------------------------------------------------------------
 
 def test_adrs_are_present_and_indexed(repo_root: Path):
     adr_dir = repo_root / "docs" / "adr"

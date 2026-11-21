@@ -34,15 +34,11 @@ TOPOLOGY = {
 }
 
 
-# --------------------------------------------------------------------------
-# calculate_zscore
-# --------------------------------------------------------------------------
-
 def test_zscore_with_no_history_is_inconclusive():
     """A cold start must not be reported as an anomaly."""
     z, mean, floor, is_anomaly = calculate_zscore([], 12.0)
     assert (z, mean, is_anomaly) == (0.0, 12.0, False)
-    assert floor == pytest.approx(0.6)  # max(|12| * 0.05, 0.5)
+    assert floor == pytest.approx(0.6)
 
 
 def test_zscore_needs_three_samples():
@@ -57,7 +53,7 @@ def test_zscore_flat_baseline_uses_variance_floor():
     """A perfectly flat history falls back to the 5 % variance floor."""
     z, mean, floor, is_anomaly = calculate_zscore([10.0] * 4, 13.0)
     assert mean == pytest.approx(10.0)
-    assert floor == pytest.approx(0.5)  # max(0.0, 0.05 * 10)
+    assert floor == pytest.approx(0.5)
     assert z == pytest.approx(6.0)
     assert is_anomaly is True
 
@@ -68,10 +64,6 @@ def test_zscore_detects_a_real_spike():
     assert is_anomaly is True
 
 
-# --------------------------------------------------------------------------
-# calculate_ewma
-# --------------------------------------------------------------------------
-
 def test_ewma_is_recursive_and_weighted_to_the_recent_sample():
     assert calculate_ewma([1, 2, 3, 4, 5], 0.3) == pytest.approx(3.2269, abs=1e-4)
 
@@ -79,10 +71,6 @@ def test_ewma_is_recursive_and_weighted_to_the_recent_sample():
 def test_ewma_on_empty_series_is_zero():
     assert calculate_ewma([]) == 0.0
 
-
-# --------------------------------------------------------------------------
-# classify_metric_primitive
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize(
     "metric,expected",
@@ -97,10 +85,6 @@ def test_ewma_on_empty_series_is_zero():
 def test_metric_primitive_classification(metric, expected):
     assert classify_metric_primitive(metric) == expected
 
-
-# --------------------------------------------------------------------------
-# get_downstream_descendants
-# --------------------------------------------------------------------------
 
 def test_descendants_are_transitive():
     assert get_downstream_descendants("order-service", TOPOLOGY) == [
@@ -118,10 +102,6 @@ def test_descendants_of_a_leaf_is_empty():
 def test_descendants_of_an_unknown_node_is_empty():
     assert get_downstream_descendants("does-not-exist", TOPOLOGY) == []
 
-
-# --------------------------------------------------------------------------
-# infer_root_cause_topological
-# --------------------------------------------------------------------------
 
 REDIS_POOL_ANOMALIES = [
     {"service": "redis", "metric": "redis_latency_ms", "value": 1620, "zScore": 18.2},
@@ -188,10 +168,6 @@ def test_infer_root_cause_handles_an_empty_topology():
     assert 0.0 <= confidence <= 1.0
     assert sum(candidates.values()) == pytest.approx(1.0, abs=1e-3)
 
-
-# --------------------------------------------------------------------------
-# evaluate_decision_policy
-# --------------------------------------------------------------------------
 
 def test_policy_marks_high_confidence_as_automatic():
     action, mode = evaluate_decision_policy("payment-service", 0.81, {"type": "service"})

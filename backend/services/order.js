@@ -7,9 +7,7 @@ import { publishMetric, publishSystemEvent, publishError } from './telemetry.js'
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Peer addresses. The defaults suit running on the host; the compose file
-// overrides them with the service names, because `localhost` inside a
-// container is the container itself.
+
 const INVENTORY_URL = process.env.INVENTORY_URL || 'http://localhost:3003/inventory';
 const PAYMENT_URL = process.env.PAYMENT_URL || 'http://localhost:3002/payments';
 
@@ -59,9 +57,8 @@ app.post('/orders', async (req, res) => {
   const { amount = 150, items = ['sku_a', 'sku_b'] } = req.body;
 
   try {
-    // tracedFetch creates a CLIENT span and injects the W3C traceparent
-    // header, so the downstream service joins this trace. This hop is what
-    // makes the request attributable to a trace.
+    
+    
     const invRes = await tracedFetch('POST /inventory', INVENTORY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -65,7 +65,6 @@ def _env_bool(name: str, default: bool) -> bool:
 class Settings:
     """Immutable snapshot of the runtime configuration."""
 
-    # --- storage -----------------------------------------------------------
     database_url: str = field(
         default_factory=lambda: _env(
             "NEXUS_DATABASE_URL",
@@ -76,7 +75,6 @@ class Settings:
         default_factory=lambda: _env("NEXUS_REDIS_URL", "redis://localhost:6379/0")
     )
 
-    # --- auth --------------------------------------------------------------
     session_ttl_seconds: int = field(
         default_factory=lambda: _env_int("NEXUS_SESSION_TTL", 86400)
     )
@@ -85,18 +83,13 @@ class Settings:
     scrypt_p: int = field(default_factory=lambda: _env_int("NEXUS_SCRYPT_P", 1))
     scrypt_keylen: int = field(default_factory=lambda: _env_int("NEXUS_SCRYPT_KEYLEN", 64))
 
-    # --- api ---------------------------------------------------------------
     api_host: str = field(default_factory=lambda: _env("NEXUS_API_HOST", "127.0.0.1"))
     api_port: int = field(default_factory=lambda: _env_int("NEXUS_API_PORT", 8000))
 
-    # A service-level token. The monitoring daemon uses it to raise incidents
-    # without an operator session. It carries OPERATOR authority and nothing
-    # more, and it is scoped to the sandbox.
     service_token: str | None = field(
         default_factory=lambda: _env("NEXUS_SERVICE_TOKEN", "") or None
     )
 
-    # --- streams / workers -------------------------------------------------
     job_stream: str = field(default_factory=lambda: _env("NEXUS_JOB_STREAM", "nexus:jobs"))
     dlq_stream: str = field(default_factory=lambda: _env("NEXUS_DLQ_STREAM", "nexus:jobs:dlq"))
     consumer_group: str = field(
@@ -106,15 +99,8 @@ class Settings:
         default_factory=lambda: _env("NEXUS_WORKER_NAME", "worker-1")
     )
     lease_seconds: int = field(default_factory=lambda: _env_int("NEXUS_LEASE_SECONDS", 30))
-    # How long a message must sit unacknowledged before another worker may
-    # reclaim it. This is the idle timeout that makes a dead worker's
-    # message recoverable.
     claim_idle_ms: int = field(default_factory=lambda: _env_int("NEXUS_CLAIM_IDLE_MS", 10000))
 
-    # --- scope -------------------------------------------------------------
-    # The sandbox boundary. There is no production execution path in this
-    # codebase, and `NEXUS_ENVIRONMENT=production` removes actions rather
-    # than enabling them.
     environment: str = field(default_factory=lambda: _env("NEXUS_ENVIRONMENT", "local"))
     sandbox_environments: tuple[str, ...] = field(
         default_factory=lambda: tuple(
@@ -127,9 +113,6 @@ class Settings:
         )
     )
 
-    # --- chaos -------------------------------------------------------------
-    # Deliberate failure injection. Used to prove that the recovery paths
-    # work, rather than asserting that they would.
     chaos_crash_after_read: bool = field(
         default_factory=lambda: _env_bool("NEXUS_CHAOS_CRASH_AFTER_READ", False)
     )
@@ -137,21 +120,15 @@ class Settings:
         default_factory=lambda: _env_bool("NEXUS_CHAOS_CRASH_AFTER_PERSIST", False)
     )
 
-    # --- observability -----------------------------------------------------
     log_level: str = field(default_factory=lambda: _env("NEXUS_LOG_LEVEL", "INFO"))
     span_buffer_size: int = field(
         default_factory=lambda: _env_int("NEXUS_SPAN_BUFFER_SIZE", 512)
     )
 
-    # --- feature flags -----------------------------------------------------
     pgvector_required: bool = field(
         default_factory=lambda: _env_bool("NEXUS_PGVECTOR_REQUIRED", False)
     )
 
-    # --- agentic orchestration --------------------------------------------
-    # shadow: run the LLM Judge and log fusion, but math still decides.
-    # active: fused posterior decides (Judge can force gather_more/abstain).
-    # off:    math only, no LLM calls.
     judge_mode: str = field(
         default_factory=lambda: _env("NEXUS_JUDGE_MODE", "shadow")
     )

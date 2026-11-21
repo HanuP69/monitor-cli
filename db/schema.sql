@@ -1,29 +1,6 @@
--- ============================================================================
--- NEXUS PostgreSQL schema
--- ============================================================================
--- ADR 0001: PostgreSQL is the single source of truth for durable state.
---
--- Apply with:  python -m nexus.db migrate
---
--- The schema is idempotent. The pgvector-dependent objects are wrapped in
--- markers so the schema can be applied to a plain PostgreSQL instance (the
--- vector objects are then skipped and recorded as degraded, see
--- `nexus.db.vector_available`).
--- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- ---------------------------------------------------------------------------
--- Enumerated domains
--- ---------------------------------------------------------------------------
--- Status vocabularies are stored as TEXT with CHECK constraints rather than
--- PostgreSQL ENUM types: adding a value to an ENUM requires a migration and
--- an exclusive lock, which is the wrong trade for a value set that will
--- grow during development.
-
--- ---------------------------------------------------------------------------
--- Operators and services
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS users (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -52,9 +29,6 @@ CREATE TABLE IF NOT EXISTS services (
 
 CREATE INDEX IF NOT EXISTS services_status_idx ON services (status);
 
--- ---------------------------------------------------------------------------
--- Incidents  (business state)
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS incidents (
     id            TEXT PRIMARY KEY,
@@ -70,9 +44,6 @@ CREATE TABLE IF NOT EXISTS incidents (
     resolved_at   TIMESTAMPTZ,
     summary       TEXT,
 
-    -- Lease with a fencing token. lease_epoch increments on every
-    -- acquisition; a stale worker presenting an old epoch cannot write.
-    -- (ADR 0005)
     lease_owner       TEXT,
     lease_expires_at  TIMESTAMPTZ,
     lease_epoch       BIGINT      NOT NULL DEFAULT 0,
@@ -81,10 +52,6 @@ CREATE TABLE IF NOT EXISTS incidents (
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- One open incident per condition. Closed incidents may repeat the
--- fingerprint; open ones may not. This is the constraint that makes
--- "duplicate incident rate" structurally impossible rather than merely
--- unlikely. (ADR 0005)
 CREATE UNIQUE INDEX IF NOT EXISTS incidents_one_open_per_fingerprint
     ON incidents (fingerprint)
     WHERE fingerprint IS NOT NULL
@@ -105,13 +72,6 @@ CREATE TABLE IF NOT EXISTS incident_timeline (
 CREATE INDEX IF NOT EXISTS incident_timeline_incident_idx
     ON incident_timeline (incident_id, at);
 
--- ---------------------------------------------------------------------------
--- Evidence  (provenance-bearing)
--- ---------------------------------------------------------------------------
--- Every row records where the observation came from, when it was observed,
--- what the observed value was, and — after the engine has run — how much
--- log-likelihood it contributed and which model consumed it.
--- (ADR 0006)
 
 CREATE TABLE IF NOT EXISTS evidence (
     id               BIGSERIAL PRIMARY KEY,
@@ -126,7 +86,6 @@ CREATE TABLE IF NOT EXISTS evidence (
     unit             TEXT,
     payload          JSONB       NOT NULL DEFAULT '{}'::jsonb,
 
-    -- Filled in by the diagnosis engine.
     consumed_by      TEXT,
     log_likelihood   NUMERIC,
     likelihood_ratio NUMERIC,
@@ -137,9 +96,6 @@ CREATE TABLE IF NOT EXISTS evidence (
 
 CREATE INDEX IF NOT EXISTS evidence_incident_idx ON evidence (incident_id, kind);
 
--- ---------------------------------------------------------------------------
--- Diagnoses
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS diagnoses (
     id                BIGSERIAL PRIMARY KEY,
@@ -153,8 +109,6 @@ CREATE TABLE IF NOT EXISTS diagnoses (
     confidence        NUMERIC,
     margin            NUMERIC,
 
-    -- The explicit hypothesis space the posterior is defined over, the
-    -- priors used, and the resulting posterior. (ADR 0006)
     hypothesis_space  JSONB       NOT NULL DEFAULT '[]'::jsonb,
     priors            JSONB       NOT NULL DEFAULT '{}'::jsonb,
     candidates        JSONB       NOT NULL DEFAULT '{}'::jsonb,
@@ -166,9 +120,6 @@ CREATE TABLE IF NOT EXISTS diagnoses (
 
 CREATE INDEX IF NOT EXISTS diagnoses_incident_idx ON diagnoses (incident_id, created_at DESC);
 
--- ---------------------------------------------------------------------------
--- Outbox  (transactional outbox — ADR 0003)
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS outbox (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -187,9 +138,6 @@ CREATE INDEX IF NOT EXISTS outbox_unpublished_idx
     ON outbox (available_at, id)
     WHERE published_at IS NULL;
 
--- ---------------------------------------------------------------------------
--- Idempotency
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS processed_events (
     event_id     TEXT PRIMARY KEY,
@@ -209,9 +157,6 @@ CREATE TABLE IF NOT EXISTS dead_letters (
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------------
--- Actions, approvals, audit
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS actions (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -259,9 +204,6 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS audit_log_target_idx ON audit_log (target, created_at DESC);
 
--- ---------------------------------------------------------------------------
--- Telemetry
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS spans (
     trace_id       TEXT        NOT NULL,
@@ -298,9 +240,6 @@ CREATE INDEX IF NOT EXISTS log_events_trace_idx
     ON log_events (trace_id, ts) WHERE trace_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS log_events_ts_idx ON log_events (ts DESC);
 
--- Bucketed metric series. The bucket p50 series is what robust baselines
--- (median + MAD) are computed over; raw per-request detail belongs in
--- `spans`, not here.
 CREATE TABLE IF NOT EXISTS metric_samples (
     id      BIGSERIAL PRIMARY KEY,
     service TEXT        NOT NULL,
@@ -317,9 +256,6 @@ CREATE TABLE IF NOT EXISTS metric_samples (
 CREATE UNIQUE INDEX IF NOT EXISTS metric_samples_bucket_idx
     ON metric_samples (service, metric, bucket);
 
--- ---------------------------------------------------------------------------
--- Knowledge base (ADR 0001: pgvector replaces Qdrant)
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS knowledge_docs (
     id          TEXT PRIMARY KEY,
@@ -335,16 +271,11 @@ CREATE TABLE IF NOT EXISTS knowledge_docs (
 
 CREATE INDEX IF NOT EXISTS knowledge_docs_type_idx ON knowledge_docs (doc_type);
 
--- Full-text search. Requires no extension, so it lives in the core schema.
 CREATE INDEX IF NOT EXISTS knowledge_docs_fts_idx
     ON knowledge_docs
     USING GIN (to_tsvector('english', content));
 
 -- +nexus:vector-begin
--- pgvector. If the extension is unavailable these statements are skipped and
--- the deployment is recorded as running without semantic retrieval — the
--- system must still detect and diagnose (README: the architectural
--- principle).
 ALTER TABLE knowledge_docs
     ADD COLUMN IF NOT EXISTS embedding vector(384);
 
@@ -354,9 +285,6 @@ CREATE INDEX IF NOT EXISTS knowledge_docs_vec_idx
 
 -- +nexus:vector-end
 
--- ---------------------------------------------------------------------------
--- Schema metadata
--- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version    TEXT PRIMARY KEY,

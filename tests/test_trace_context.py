@@ -47,10 +47,6 @@ def test_an_explicit_trace_id_is_honoured():
     assert value.split("-")[1] == trace_id
 
 
-# --------------------------------------------------------------------------
-# Parsing
-# --------------------------------------------------------------------------
-
 def test_a_well_formed_traceparent_parses():
     parsed = parse_traceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
     assert parsed["version"] == "00"
@@ -73,13 +69,13 @@ def test_a_missing_traceparent_is_none():
     "value",
     [
         "not-a-traceparent",
-        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",       # too few parts
-        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-99",  # too many
-        "00-4bf92f3577b34da6a-00f067aa0ba902b7-01",                    # trace id too short
-        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba90-01",       # span id too short
-        "00-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-00f067aa0ba902b7-01",    # not hex
-        "00-00000000000000000000000000000000-00f067aa0ba902b7-01",    # all-zero trace id
-        "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",    # all-zero span id
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-99",
+        "00-4bf92f3577b34da6a-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba90-01",
+        "00-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-00f067aa0ba902b7-01",
+        "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
     ],
 )
 def test_a_malformed_traceparent_is_none(value):

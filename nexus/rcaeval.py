@@ -144,9 +144,6 @@ def parse_case(case_dir, case_row, topology):
             "zScore": z,
         })
 
-    # Logs, when present (RE2/RE3). We take the lines emitted in the fault
-    # window and keep those that mention an anomalous keyword, so the log
-    # evidence is a signal rather than noise.
     logs: list[str] = []
     logs_path = case_dir / "logs.parquet"
     if logs_path.exists():
@@ -283,7 +280,6 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
             for s in parsed["symptoms"]
         ]
 
-        # 1. Bayesian
         verdict = diagnosis.diagnose(
             service=parsed["service"],
             symptoms=parsed["symptoms"],
@@ -301,7 +297,6 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         if verdict.get("abstained"):
             engine_stats["bayesian_topological"]["abstain"] += 1
 
-        # 2. Legacy Softmax
         leg_cause, leg_conf, leg_cands = infer_root_cause_topological(
             service=parsed["service"],
             anomalies=parsed["symptoms"],
@@ -316,7 +311,6 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         if truth in leg_top3:
             engine_stats["legacy_softmax"]["top3"] += 1
 
-        # 3. Rule-based (1-hop)
         rb_res = rule_based_diagnose(parsed["service"], evidence, parsed["topology"])
         rb_top3 = [c for c, _ in sorted(rb_res["candidates"].items(), key=lambda kv: kv[1], reverse=True)][:3]
         if rb_res["rootCause"] == truth:
@@ -324,7 +318,6 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         if truth in rb_top3:
             engine_stats["rule_based"]["top3"] += 1
 
-        # 4. Rule-based (multi-hop)
         rb_multi = rule_based_multi_hop_diagnose(parsed["service"], evidence, parsed["topology"])
         rb_multi_top3 = [c for c, _ in sorted(rb_multi["candidates"].items(), key=lambda kv: kv[1], reverse=True)][:3]
         if rb_multi["rootCause"] == truth:

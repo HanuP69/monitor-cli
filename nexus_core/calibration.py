@@ -83,10 +83,6 @@ class Prediction:
         return [name for name, _ in sorted(self.candidates.items(), key=lambda kv: kv[1], reverse=True)]
 
 
-# ---------------------------------------------------------------------------
-# Accuracy
-# ---------------------------------------------------------------------------
-
 def top_k_accuracy(predictions: Sequence[Prediction], k: int = 1) -> float:
     """The fraction of predictions whose truth is within the top k."""
     if not predictions:
@@ -124,10 +120,6 @@ def macro_f1(predictions: Sequence[Prediction]) -> float:
         scores.append(f1)
     return sum(scores) / len(scores)
 
-
-# ---------------------------------------------------------------------------
-# Calibration
-# ---------------------------------------------------------------------------
 
 def brier_score(predictions: Sequence[Prediction], space: Sequence[str] | None = None) -> float:
     """The multi-class Brier score.
@@ -210,10 +202,6 @@ def expected_calibration_error(
     return error, diagram
 
 
-# ---------------------------------------------------------------------------
-# Abstention
-# ---------------------------------------------------------------------------
-
 def abstention_stats(predictions: Sequence[Prediction]) -> dict[str, Any]:
     """How often the engine declines, and whether declining was right.
 
@@ -247,10 +235,6 @@ def abstention_stats(predictions: Sequence[Prediction]) -> dict[str, Any]:
         "overall_accuracy": sum(1 for p in predictions if p.correct) / len(predictions),
     }
 
-
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
 
 def wilson_interval(hits: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
     """Wilson score interval for a binomial proportion.

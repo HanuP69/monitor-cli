@@ -45,10 +45,6 @@ EDGE_URL = "http://127.0.0.1:8080"
 API_URL = "http://127.0.0.1:8000"
 
 
-# ---------------------------------------------------------------------------
-# Compose control
-# ---------------------------------------------------------------------------
-
 def _compose(*args: str, timeout: int = 180) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["docker", "compose", "-f", str(COMPOSE_FILE), *args],
@@ -79,10 +75,6 @@ def worker_count() -> int:
     )
     return len([line for line in result.stdout.splitlines() if line.strip()])
 
-
-# ---------------------------------------------------------------------------
-# The reliability benchmark
-# ---------------------------------------------------------------------------
 
 @dataclass
 class ReliabilityReport:
@@ -132,8 +124,6 @@ def reliability(inject_count: int = 5) -> ReliabilityReport:
     with NexusClient() as client:
         fingerprints = []
         for index in range(inject_count):
-            # A distinct fingerprint each time, so a duplicate would be a
-            # genuine duplicate rather than the deduplication working.
             fingerprint = f"bench-{uuid.uuid4().hex}"
             fingerprints.append(fingerprint)
             incident_id = f"INC-BENCH-{uuid.uuid4().hex[:8]}"
@@ -155,7 +145,6 @@ def reliability(inject_count: int = 5) -> ReliabilityReport:
                 report.notes.append(f"could not raise the incident: {exc}")
                 continue
 
-            # Wait for it to be diagnosed.
             deadline = time.time() + 45
             while time.time() < deadline:
                 with db.connection() as conn:
@@ -187,9 +176,6 @@ def reliability(inject_count: int = 5) -> ReliabilityReport:
         report.recovered = db.fetch_one(
             conn, "SELECT count(*) AS n FROM incidents WHERE status = 'RESOLVED'"
         )["n"]
-        # A duplicate is an incident for a condition that already has an
-        # open one. The partial unique index prevents it at the database
-        # level, so this measures whether that index actually held.
         report.duplicate_incidents = db.fetch_one(
             conn,
             "SELECT count(*) AS n FROM ("
@@ -214,10 +200,6 @@ def reliability(inject_count: int = 5) -> ReliabilityReport:
     report.duration_seconds = time.perf_counter() - started
     return report
 
-
-# ---------------------------------------------------------------------------
-# The load benchmark
-# ---------------------------------------------------------------------------
 
 @dataclass
 class LoadResult:
@@ -355,14 +337,9 @@ def load(
 
         results.append(result)
 
-    # Leave the stack as we found it.
     scale_workers(1)
     return results
 
-
-# ---------------------------------------------------------------------------
-# Rendering
-# ---------------------------------------------------------------------------
 
 def render_reliability(report: ReliabilityReport) -> str:
     lines = ["=" * 78, "  NEXUS // RELIABILITY BENCHMARK", "=" * 78]

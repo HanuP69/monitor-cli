@@ -77,19 +77,11 @@ def configure_logging() -> None:
     else:
         root.setLevel(level)
 
-    # httpx logs every request at INFO, which drowns the operator's output.
-    # The interesting failures are already surfaced as exceptions.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-    # The connection pool opening is not something an operator needs to see
-    # every time a command touches the database.
     logging.getLogger("nexus.db").setLevel(logging.WARNING)
 
-
-# ---------------------------------------------------------------------------
-# Local stack management
-# ---------------------------------------------------------------------------
 
 def _compose(*args: str, capture: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -180,7 +172,7 @@ def up(
     try:
         result = db.migrate()
         render.note(f"schema applied: {result['version']} (pgvector={result['pgvector']})")
-    except Exception as exc:  # pragma: no cover - depends on the environment
+    except Exception as exc:
         render.fail(f"schema migration failed: {exc}")
         return
 
@@ -189,7 +181,7 @@ def up(
 
         seed()
         render.note("service registry seeded with the default topology")
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:
         render.note(f"[warn] could not seed the service registry: {exc}")
 
     render.ok("stack is up. The API, the edge and the workload fixtures are running.")
@@ -216,7 +208,7 @@ def migrate_command() -> None:
 
     try:
         result = db.migrate()
-    except Exception as exc:  # pragma: no cover - depends on the environment
+    except Exception as exc:
         render.fail(f"schema migration failed: {exc}")
         return
 
@@ -243,10 +235,6 @@ def api(
         reload=reload,
     )
 
-
-# ---------------------------------------------------------------------------
-# Auth
-# ---------------------------------------------------------------------------
 
 @auth_app.command("register")
 def auth_register(
@@ -330,10 +318,6 @@ def auth_whoami() -> None:
     render.note(f"SessionId: {local['sessionId'][:16]}...")
 
 
-# ---------------------------------------------------------------------------
-# Status
-# ---------------------------------------------------------------------------
-
 @app.command("status")
 def status(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
     """Probe cluster health and show the topological service mesh."""
@@ -371,10 +355,6 @@ def status(as_json: bool = typer.Option(False, "--json", help="Machine-readable 
         dep_text = "-> [" + ", ".join(deps) + "]" if deps else "-> [LEAF NODE]"
         render.note(f"{status_badge} {svc['id']:<20} {dep_text}")
 
-
-# ---------------------------------------------------------------------------
-# Incidents
-# ---------------------------------------------------------------------------
 
 @incidents_app.command("list")
 def incidents_list(
@@ -508,11 +488,7 @@ def triage(incident_id: str = typer.Argument(..., help="Incident identifier.")) 
     incidents_show(incident_id, as_json=False)
 
 
-# ---------------------------------------------------------------------------
-# Operations
-# ---------------------------------------------------------------------------
-
-from . import ops  # noqa: E402
+from . import ops
 
 app.command("stress")(ops.stress)
 app.command("evaluate")(ops.evaluate)
@@ -539,10 +515,6 @@ chaos_app.command("inject")(ops.chaos_inject)
 benchmark_app.command("reliability")(ops.benchmark_reliability)
 benchmark_app.command("load")(ops.benchmark_load)
 
-
-# ---------------------------------------------------------------------------
-# Entrypoint
-# ---------------------------------------------------------------------------
 
 def main() -> None:
     configure_logging()

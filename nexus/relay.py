@@ -1,41 +1,4 @@
-"""The outbox relay.
-
-The relay is the process that closes the loop opened by the transactional
-outbox (ADR 0003). It moves events from the `outbox` table into Redis
-Streams and marks them published.
-
-Why it is a separate process rather than a thread in the API: the two have
-completely different failure characteristics. The API must stay responsive;
-the relay may block on a database or a broker for as long as it likes
-without affecting anyone. It also means the relay can be restarted, scaled
-or replaced without touching the request path.
-
-## The guarantee
-
-    An incident cannot exist without a job to investigate it.
-
-The write side guarantees this: `POST /api/incidents` commits the incident
-and its pending event in one transaction. The relay guarantees the other
-half — that a committed event eventually reaches the queue. If the relay
-dies mid-batch, the rows stay unpublished and the next relay picks them
-up. Nothing is lost, and nothing is published twice in a way that matters,
-because the worker deduplicates on the outbox id (ADR 0005).
-
-## Delivery is at-least-once
-
-The relay publishes, then marks the row published. A crash in between means
-the row is published again. That is intentional: at-least-once delivery
-with idempotent consumers is the property that makes crash recovery
-possible. Exactly-once is not achievable across a database and a broker,
-and pretending otherwise is how systems silently double-execute.
-
-## Exactly one writer
-
-The `outbox` table is claimed with `FOR UPDATE SKIP LOCKED` and a short
-lease on `available_at`, so two relays running at once will not publish the
-same row concurrently. They may both publish it in the worst case, which is
-again absorbed by the worker's idempotency.
-"""
+"""Transactional outbox relay publishing committed events to Redis streams."""
 
 from __future__ import annotations
 
@@ -48,9 +11,6 @@ from . import bus, db
 
 log = logging.getLogger(__name__)
 
-# How long a claimed row is hidden from other relays while it is being
-# published. Long enough for a Redis round trip, short enough that a dead
-# relay does not strand events.
 CLAIM_LEASE_SECONDS = 30
 
 MAX_ATTEMPTS = 10
@@ -66,7 +26,6 @@ class OutboxRelay:
         self.published = 0
         self.failed = 0
 
-    # -- claiming ----------------------------------------------------------
 
     def claim_batch(self) -> list[dict]:
         """Claim a batch of unpublished events.
@@ -105,7 +64,6 @@ class OutboxRelay:
             )
             return [dict(row) for row in rows]
 
-    # -- publishing --------------------------------------------------------
 
     def publish_row(self, row: dict) -> bool:
         """Publish one event and mark it published. Returns True on success."""
@@ -116,8 +74,6 @@ class OutboxRelay:
             except json.JSONDecodeError:
                 payload = {"raw": payload}
 
-        # The outbox id is the message id. It is the worker's deduplication
-        # key, so it must travel with the message.
         fields = {
             "id": str(row["id"]),
             "aggregate_type": row["aggregate_type"],
@@ -147,7 +103,6 @@ class OutboxRelay:
     def _record_failure(self, row: dict, error: str) -> None:
         """Back off, and give up eventually."""
         attempts = int(row.get("attempts") or 0) + 1
-        # Exponential backoff, capped.
         delay = min(2 ** min(attempts, 6), 60)
         with db.transaction() as conn:
             db.execute(
@@ -163,7 +118,6 @@ class OutboxRelay:
             )
         log.warning("outbox %s failed (attempt %s): %s", row["id"], attempts, error)
 
-    # -- loops -------------------------------------------------------------
 
     def publish_batch(self) -> int:
         """Publish one batch. Returns the number of events published."""
@@ -183,7 +137,7 @@ class OutboxRelay:
         while max_batches is None or batches < max_batches:
             try:
                 published = self.publish_batch()
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception as exc:
                 log.exception("relay batch failed")
                 published = 0
                 time.sleep(1.0)

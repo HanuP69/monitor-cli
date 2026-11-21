@@ -25,29 +25,22 @@ from nexus_core.stats import (
 )
 
 
-# --------------------------------------------------------------------------
-# Descriptive statistics
-# --------------------------------------------------------------------------
-
 def test_median_is_robust_to_an_outlier():
     clean = [10, 10, 11, 9, 10]
     spiked = clean + [1000]
     assert median(clean) == 10
-    assert median(spiked) == 10  # the mean would be 175
+    assert median(spiked) == 10
     assert math.isclose(sum(spiked) / len(spiked), 175.0, rel_tol=1e-3)
 
 
 def test_mad_is_robust_to_an_outlier():
     clean = [10, 10, 11, 9, 10]
     spiked = clean + [1000]
-    # |x - 10| = [0, 0, 1, 1, 0, 990] -> median 0.5
     assert mad(spiked) == pytest.approx(0.5)
-    # The outlier did not move the MAD.
     assert mad(spiked) == pytest.approx(0.5)
 
 
 def test_mad_can_be_zero_on_a_tightly_clustered_window():
-    # An odd count whose median is itself a data point gives MAD 0.
     assert mad([10, 10, 11, 9, 10]) == pytest.approx(0.0)
 
 
@@ -67,10 +60,6 @@ def test_median_and_mad_handle_empty_input():
     assert mad([]) == 0.0
     assert robust_sigma([]) == 0.0
 
-
-# --------------------------------------------------------------------------
-# Z-score
-# --------------------------------------------------------------------------
 
 def test_zscore_is_not_usable_without_enough_history():
     """The cold start must be *absent evidence*, not confident wrongness.
@@ -108,7 +97,6 @@ def test_zscore_uses_the_median_not_the_mean():
     history = [10.0, 10.0, 10.0, 10.0, 10.0, 900.0]
     result = zscore(11.0, history)
     assert result.baseline == pytest.approx(10.0)
-    # The mean-based baseline would have been ~160.
     assert result.baseline < 20
 
 
@@ -123,10 +111,6 @@ def test_zscore_of_the_baseline_is_zero():
     result = zscore(median(history), history)
     assert result.z == pytest.approx(0.0, abs=1e-9)
 
-
-# --------------------------------------------------------------------------
-# EWMA
-# --------------------------------------------------------------------------
 
 def test_ewma_weights_recent_observations_more_heavily():
     assert ewma([1, 2, 3, 4, 5], 0.3) == pytest.approx(3.2269, abs=1e-4)
@@ -161,16 +145,9 @@ def test_ewma_baseline_scores_before_folding_in_the_observation():
 
     verdict = baseline.observe(100.0)
     assert verdict.deviation == pytest.approx(90.0)
-    # The *scored* deviation was taken against the pre-spike baseline of 10,
-    # not against a baseline already contaminated by the spike.
     assert verdict.baseline == pytest.approx(10.0)
-    # The running mean has moved, but only by the spike's own share.
     assert baseline.mean == pytest.approx(25.0)
 
-
-# --------------------------------------------------------------------------
-# Change-point detection
-# --------------------------------------------------------------------------
 
 def test_change_points_detects_a_level_shift():
     points = change_points([10.0] * 20 + [50.0] * 20, min_segment=3)
@@ -181,8 +158,6 @@ def test_change_points_detects_a_level_shift():
 def test_change_points_ignores_a_transient_spike():
     """A spike is not a level shift. Only the latter invalidates a baseline."""
     points = change_points([10.0] * 20 + [90.0] + [10.0] * 19, min_segment=3)
-    # A single sample may trip the detector, but it must not be reported
-    # repeatedly across the following samples.
     assert len(points) <= 2
 
 
@@ -200,14 +175,9 @@ def test_change_points_uses_a_reference_period():
     series = [10.0] * 20 + [50.0] * 20
     assert change_points(series, min_segment=3), "the shift must be detected"
 
-    # With an explicit reference the detection is at least as reliable.
     referenced = change_points(series, min_segment=3, reference=[10.0] * 5)
     assert referenced
 
-
-# --------------------------------------------------------------------------
-# Rolling baselines
-# --------------------------------------------------------------------------
 
 def test_robust_baseline_is_bounded():
     baseline = RobustBaseline(window=10)

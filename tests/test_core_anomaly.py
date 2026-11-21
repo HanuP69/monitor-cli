@@ -16,10 +16,6 @@ def _warm(detector: AnomalyDetector, value: float = 10.0, times: int = 10) -> No
         detector.observe(value)
 
 
-# --------------------------------------------------------------------------
-# Insufficient evidence
-# --------------------------------------------------------------------------
-
 def test_a_cold_start_is_never_an_anomaly():
     detector = AnomalyDetector(min_samples=5, min_abs_deviation=1.0)
     verdict = detector.observe(1000.0)
@@ -35,10 +31,6 @@ def test_too_few_samples_is_never_an_anomaly():
     assert verdict.is_anomaly is False
     assert verdict.usable is False
 
-
-# --------------------------------------------------------------------------
-# The flat-baseline case
-# --------------------------------------------------------------------------
 
 def test_a_flat_baseline_with_a_material_deviation_is_an_anomaly():
     """Zero dispersion makes the z-score undefined, not the signal uninteresting.
@@ -76,10 +68,6 @@ def test_a_flat_baseline_spreads_its_own_dispersion():
     assert verdict.z > 3.0
 
 
-# --------------------------------------------------------------------------
-# Statistical detection
-# --------------------------------------------------------------------------
-
 def test_a_spike_on_a_noisy_baseline_is_an_anomaly():
     detector = AnomalyDetector(sigma_threshold=3.0, min_samples=5, min_abs_deviation=5.0)
     for value in (10, 11, 9, 10, 12, 9, 11, 10):
@@ -106,10 +94,6 @@ def test_the_direction_is_reported():
     assert detector.observe(1.0).direction == Direction.DOWN
 
 
-# --------------------------------------------------------------------------
-# Level shift
-# --------------------------------------------------------------------------
-
 def test_a_level_shift_is_detected():
     """A baseline that has moved is not an anomaly — it is a new baseline.
 
@@ -132,10 +116,6 @@ def test_detect_level_shift_is_false_for_stable_data():
     stable = [10, 11, 9, 10, 12, 9, 11, 10, 10, 11]
     assert detector.detect_level_shift(stable) is False
 
-
-# --------------------------------------------------------------------------
-# Scoring without observing
-# --------------------------------------------------------------------------
 
 def test_score_does_not_fold_the_value_into_the_baseline():
     detector = AnomalyDetector(sigma_threshold=3.0, min_samples=5, min_abs_deviation=5.0)

@@ -17,3 +17,6 @@ cache_rcaeval/
 .env
 .DS_Store
 Thumbs.db
+
+# Curriculum revision backup (not committed)
+docs/revision-curriculum/

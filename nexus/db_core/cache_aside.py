@@ -52,7 +52,6 @@ class CacheAside:
         return f"{self.key_prefix}{key}" if self.key_prefix else key
 
     def _serialize(self, value: Any) -> Any:
-        # Redis clients need strings; in-memory can keep objects.
         if isinstance(self.client, _InMemoryCache):
             return value
         try:
@@ -104,7 +103,6 @@ class CacheAside:
                 pass
         if hasattr(self.client, "set"):
             try:
-                # redis-py supports ex=...
                 self.client.set(key, payload, ex=ttl)
                 return
             except TypeError:
@@ -112,7 +110,6 @@ class CacheAside:
                 return
             except Exception:
                 pass
-        # Fallback.
         if hasattr(self.client, "set"):
             self.client.set(key, payload)
 
@@ -138,7 +135,6 @@ class CacheAside:
         return {"hits": self.hits, "misses": self.misses, "ttl": self.ttl}
 
 
-# Aliases.
 CacheAsidePattern = CacheAside
 CacheAsideCache = CacheAside
 RedisCacheAside = CacheAside

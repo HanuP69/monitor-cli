@@ -21,11 +21,8 @@ import pytest
 
 CORE_DIR = Path(__file__).resolve().parent.parent / "nexus_core"
 
-# The standard library, plus the two numerical libraries the engine is
-# allowed to use.
 ALLOWED_THIRD_PARTY = {"numpy", "scipy"}
 
-# Anything that would make the package depend on infrastructure.
 FORBIDDEN = {
     "psycopg",
     "psycopg_pool",
@@ -74,7 +71,6 @@ def test_core_imports_nothing_from_the_infrastructure(path: Path):
                 imported.add(alias.name.split(".")[0])
         elif isinstance(node, ast.ImportFrom):
             if node.level and node.level > 0:
-                # A relative import inside the package is fine.
                 continue
             if node.module:
                 imported.add(node.module.split(".")[0])

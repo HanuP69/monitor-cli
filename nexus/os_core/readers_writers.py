@@ -19,7 +19,6 @@ class ReadWriteLock:
         self._writer = False
         self._writers_waiting = 0
 
-    # ------------------------------------------------------------------ reads
     def acquire_read(self) -> "_ReadContext":
         with self._condition:
             while self._writer or self._writers_waiting > 0:
@@ -33,7 +32,6 @@ class ReadWriteLock:
             if self._readers == 0:
                 self._condition.notify_all()
 
-    # ----------------------------------------------------------------- writes
     def acquire_write(self) -> "_WriteContext":
         with self._condition:
             self._writers_waiting += 1
@@ -48,7 +46,6 @@ class ReadWriteLock:
             self._writer = False
             self._condition.notify_all()
 
-    # ----------------------------------------------------------------- helpers
     @contextmanager
     def read(self):
         self.acquire_read()
@@ -65,11 +62,6 @@ class ReadWriteLock:
         finally:
             self.release_write()
 
-    def read_lock(self):
-        return self.read()
-
-    def write_lock(self):
-        return self.write()
 
     @property
     def readers(self) -> int:
@@ -110,7 +102,6 @@ class _WriteContext:
         self.lock.release_write()
 
 
-# Aliases.
 ReadersWritersLock = ReadWriteLock
 RWLock = ReadWriteLock
 SharedExclusiveLock = ReadWriteLock

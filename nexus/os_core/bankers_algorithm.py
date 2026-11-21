@@ -16,10 +16,8 @@ def _to_matrix(value, processes: int, resources: int) -> list[list[int]]:
     if value is None:
         return [[0] * resources for _ in range(processes)]
     if isinstance(value, (list, tuple)):
-        # Allow a flat list or a list of rows.
         if value and isinstance(value[0], (list, tuple)):
             return [list(row) for row in value]
-        # flat
         flat = list(value)
         if len(flat) == processes * resources:
             return [flat[i * resources:(i + 1) * resources] for i in range(processes)]
@@ -41,7 +39,6 @@ class BankersAlgorithm:
         processes: int | None = None,
         resources: int | None = None,
     ):
-        # Accept the common alias names used in textbooks.
         if max is not None:
             max_demand = max
         if max_claim is not None:
@@ -101,8 +98,6 @@ class BankersAlgorithm:
             for i in range(self.processes)
         ]
 
-    def need_matrix(self) -> list[list[int]]:
-        return self.need
 
     def safe_sequence(self) -> list[int] | None:
         """Return a safe sequence of process indices, or None if unsafe."""
@@ -112,7 +107,6 @@ class BankersAlgorithm:
         finished = [False] * self.processes
         sequence: list[int] = []
 
-        # Keep scanning until no more process can finish.
         progressed = True
         while len(sequence) < self.processes and progressed:
             progressed = False
@@ -120,7 +114,6 @@ class BankersAlgorithm:
                 if finished[i]:
                     continue
                 if all(need[i][j] <= available[j] for j in range(self.resources)):
-                    # Process i can finish: release its allocation.
                     for j in range(self.resources):
                         available[j] += allocation[i][j]
                     finished[i] = True
@@ -134,8 +127,6 @@ class BankersAlgorithm:
     def is_safe(self) -> bool:
         return self.safe_sequence() is not None
 
-    def is_safe_state(self) -> bool:
-        return self.is_safe()
 
     def request(self, process: int, request: Sequence[int]) -> bool:
         return self.request_resources(process, request)
@@ -145,31 +136,26 @@ class BankersAlgorithm:
         request = list(request)
         if len(request) != self.resources:
             raise ValueError("request has the wrong length")
-        # Basic legality checks.
         if any(request[j] > self.need[process][j] for j in range(self.resources)):
             return False
         if any(request[j] > self.available[j] for j in range(self.resources)):
             return False
 
-        # Tentatively allocate.
         for j in range(self.resources):
             self.available[j] -= request[j]
             self.allocation[process][j] += request[j]
         safe = self.is_safe()
         if not safe:
-            # Roll back.
             for j in range(self.resources):
                 self.available[j] += request[j]
                 self.allocation[process][j] -= request[j]
         return safe
 
-    # Convenience aliases.
     def check_safety(self) -> tuple[bool, list[int] | None]:
         seq = self.safe_sequence()
         return seq is not None, seq
 
 
-# Module-level helpers for a functional style.
 def bankers_safe_state(available, max_demand, allocation) -> bool:
     return BankersAlgorithm(available=available, max_demand=max_demand, allocation=allocation).is_safe()
 

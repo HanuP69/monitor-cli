@@ -75,10 +75,6 @@ def _default_config_path() -> Path:
 DEFAULT_CONFIG_PATH = _default_config_path()
 
 
-# ---------------------------------------------------------------------------
-# Topology
-# ---------------------------------------------------------------------------
-
 @dataclass
 class Node:
     id: str
@@ -124,10 +120,6 @@ class Topology:
             graph.setdefault(src, []).append(dst)
         return graph
 
-
-# ---------------------------------------------------------------------------
-# Probing
-# ---------------------------------------------------------------------------
 
 @dataclass
 class Probe:
@@ -205,10 +197,6 @@ def probe_node(node: Node, states: dict[str, str]) -> Probe:
     )
 
 
-# ---------------------------------------------------------------------------
-# Durable baselines
-# ---------------------------------------------------------------------------
-
 def load_baseline_series(service: str, metric: str, limit: int = 60) -> list[float]:
     """The durable baseline for one metric, read from `metric_samples`.
 
@@ -239,10 +227,6 @@ def load_baseline_series(service: str, metric: str, limit: int = 60) -> list[flo
             series.append(float(value))
     return series
 
-
-# ---------------------------------------------------------------------------
-# Detection
-# ---------------------------------------------------------------------------
 
 @dataclass
 class Breach:
@@ -354,8 +338,6 @@ def detect_breach(probe: Probe, detector: Detector,
             "reason": verdict.reason,
         })
 
-    # The edge's own latency is always worth watching, even when the
-    # service-side metrics are healthy.
     measured = probe.metrics.get("latency_ms", probe.latency_ms)
     if measured > latency_limit:
         symptoms.append({
@@ -385,10 +367,6 @@ def detect_breach(probe: Probe, detector: Detector,
         severity=severity,
     )
 
-
-# ---------------------------------------------------------------------------
-# Daemon
-# ---------------------------------------------------------------------------
 
 class Monitor:
     """The monitoring loop."""
@@ -425,7 +403,7 @@ class Monitor:
             self.tick += 1
             try:
                 breach = self.run_once()
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception as exc:
                 log.exception("monitor tick failed")
                 print(f"  [ERROR] monitor tick failed: {exc}")
                 time.sleep(self.interval_ms / 1000)

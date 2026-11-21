@@ -30,8 +30,6 @@ from nexus.topology import RegistryTopology, ServiceMeta, StaticTopology
 from nexus.topology.fixtures import FIXTURE_TOPOLOGY
 from nexus_core.engine import Evidence, diagnose, transitive_dependencies
 
-# Graphs of increasing size and realism. TrainTicket (TT) is the important
-# one: its published graph contains a cycle, which the engine must survive.
 TOPOLOGIES = {
     "fixture": FIXTURE_TOPOLOGY,
     "ob": OB_TOPOLOGY,
@@ -75,10 +73,6 @@ def roots_with_dependents(topology: dict[str, list[str]]) -> list[str]:
     return sorted(root for root in topology if dependents(topology, root))
 
 
-# --------------------------------------------------------------------------
-# Structural correctness on every graph
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize("name", sorted(TOPOLOGIES))
 def test_the_engine_names_the_cause_on_any_topology(name: str):
     topology = TOPOLOGIES[name]
@@ -87,8 +81,6 @@ def test_the_engine_names_the_cause_on_any_topology(name: str):
 
     for root in roots:
         evidence = build_evidence(topology, root)
-        # The incident is reported on a dependent — the component nearest the
-        # edge that noticed the failure.
         reporting = sorted(dependents(topology, root))[0]
         verdict = diagnose(reporting, evidence, topology)
         assert verdict.root_cause == root, (
@@ -113,10 +105,6 @@ def test_the_engine_is_invariant_to_renaming_on_any_topology(name: str):
             f"got {verdict.root_cause!r}"
         )
 
-
-# --------------------------------------------------------------------------
-# Cycles
-# --------------------------------------------------------------------------
 
 def test_trainticket_topology_is_actually_cyclic():
     """The published TrainTicket graph is not a tree.
@@ -148,10 +136,6 @@ def test_transitive_dependencies_is_unchanged_on_an_acyclic_graph():
     assert transitive_dependencies("c", chain) == set()
 
 
-# --------------------------------------------------------------------------
-# The provider contract
-# --------------------------------------------------------------------------
-
 def test_static_topology_round_trips_a_graph():
     provider = StaticTopology(FIXTURE_TOPOLOGY)
     assert provider.get_topology() == FIXTURE_TOPOLOGY
@@ -172,7 +156,7 @@ def test_registry_topology_reads_services_meta():
     """The registry provider exposes the same contract as the static one."""
     from nexus import db
 
-    class _Conn:  # pragma: no cover - duck-typed stand-in
+    class _Conn:
         pass
 
     rows = [
@@ -197,10 +181,6 @@ def test_service_meta_defaults_name_to_id():
     assert ServiceMeta(id="redis").name == "redis"
     assert ServiceMeta(id="redis", name="Redis").name == "Redis"
 
-
-# ===========================================================================
-# YAMLTopology — onboarding without a database
-# ===========================================================================
 
 def test_yaml_topology_round_trips_a_mapping():
     from nexus.topology import YAMLTopology
@@ -249,10 +229,6 @@ def test_yaml_topology_does_not_alias_input():
     assert provider.get_topology()["a"] == ["b"]
 
 
-# ===========================================================================
-# OTelTopology — infer the graph from spans
-# ===========================================================================
-
 def _fake_spans_db(monkeypatch, spans):
     """Monkeypatch nexus.db so OTelTopology reads `spans` from `spans`."""
     from nexus import db
@@ -261,7 +237,6 @@ def _fake_spans_db(monkeypatch, spans):
         if "FROM spans" in query and "SELECT trace_id, span_id, service" in query:
             return [{"trace_id": t, "span_id": s, "service": svc} for (t, s, svc) in spans]
         if "FROM spans" in query:
-            # parent-span rows: (trace_id, span_id, parent_span_id, service, start_time)
             return [
                 {"trace_id": t, "span_id": s, "parent_span_id": p, "service": svc,
                  "start_time": None}
@@ -269,7 +244,6 @@ def _fake_spans_db(monkeypatch, spans):
             ]
         return []
 
-    # We need both shapes; build a unified fixture instead.
     globals_ = {"spans_with_parents": spans}
     monkeypatch.setattr(db, "fetch_all", lambda conn, query, params=(): _fetch(conn, query, params, globals_))
     return globals_
@@ -278,7 +252,6 @@ def _fake_spans_db(monkeypatch, spans):
 def _fetch(conn, query, params, g):
     if "SELECT trace_id, span_id, service FROM spans" in query:
         return [{"trace_id": t, "span_id": s, "service": svc} for (t, s, _, svc) in g["spans"]]
-    # parent rows
     out = []
     for (t, s, p, svc) in g["spans"]:
         if p is not None:
@@ -289,7 +262,6 @@ def _fetch(conn, query, params, g):
 def test_otel_topology_infers_edges_from_spans(monkeypatch):
     from nexus.topology import OTelTopology
 
-    # trace 1: frontend -> checkout -> redis
     spans = [
         ("t1", "s1", None, "frontend"),
         ("t1", "s2", "s1", "checkout"),
@@ -298,8 +270,6 @@ def test_otel_topology_infers_edges_from_spans(monkeypatch):
     g = _fake_spans_db(monkeypatch, spans)
     g["spans"] = spans
 
-    # bypass the since_days filter by monkeypatching datetime? Instead, set since_days huge
-    # The query filters start_time >= since; our fake returns all rows regardless.
     provider = OTelTopology(conn=object(), since_days=3650, min_edge_count=1)
     topo = provider.get_topology()
     assert "checkout" in topo and "frontend" in topo["checkout"]
@@ -312,14 +282,13 @@ def test_otel_topology_skips_same_service_parents(monkeypatch):
 
     spans = [
         ("t1", "s1", None, "svc"),
-        ("t1", "s2", "s1", "svc"),  # internal call, same service
+        ("t1", "s2", "s1", "svc"),
     ]
     g = _fake_spans_db(monkeypatch, spans)
     g["spans"] = spans
 
     provider = OTelTopology(conn=object(), since_days=3650)
     topo = provider.get_topology()
-    # Only `svc` should exist, with no self-loop.
     assert topo.get("svc", []) == []
 
 
@@ -330,7 +299,6 @@ def test_otel_topology_degrades_when_no_spans(monkeypatch):
     monkeypatch.setattr(db, "fetch_all", lambda conn, query, params=(): [])
     base = StaticTopology({"a": ["b"], "b": []})
     provider = OTelTopology(conn=object(), merge_provider=base, since_days=3650)
-    # With no spans, it falls back to the merged base topology.
     assert provider.get_topology() == {"a": ["b"], "b": []}
 
 
@@ -343,7 +311,6 @@ def test_otel_topology_degrades_on_db_error(monkeypatch):
 
     monkeypatch.setattr(db, "fetch_all", boom)
     provider = OTelTopology(conn=object(), since_days=3650)
-    # Must not raise; returns an empty (or merged) graph.
     assert isinstance(provider.get_topology(), dict)
 
 
@@ -361,8 +328,7 @@ def test_otel_topology_caches(monkeypatch):
     provider = OTelTopology(conn=object(), since_days=3650, cache_ttl_seconds=10_000)
     provider.get_topology()
     provider.get_topology()
-    # Second call should hit the cache and not re-query.
-    assert calls["n"] == 2  # one for parent rows, one for all_spans, both cached together
+    assert calls["n"] == 2
 
 
 def test_otel_topology_invalidate_clears_cache(monkeypatch):

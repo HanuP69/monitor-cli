@@ -106,7 +106,6 @@ class RemediationInvoker:
         return list(self.history)
 
 
-# Aliases.
 Command = ICommand
 RemediationCommand = _BaseCommand
 
@@ -121,5 +120,4 @@ __all__ = [
     "DrainTrafficCommand",
     "RemediationInvoker",
 ]
-# Export base for pattern tests.
 __all__.append("_BaseCommand")

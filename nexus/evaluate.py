@@ -41,10 +41,6 @@ DATASETS_DIR = REPO_ROOT / "datasets"
 MANIFEST_PATH = DATASETS_DIR / "MANIFEST.json"
 
 
-# ---------------------------------------------------------------------------
-# Provenance
-# ---------------------------------------------------------------------------
-
 @dataclass
 class Dataset:
     """A labelled dataset together with everything we know about it."""
@@ -98,10 +94,6 @@ def load_dataset(path: Path) -> Dataset:
         notes=list(entry.get("known_issues", [])),
     )
 
-
-# ---------------------------------------------------------------------------
-# Leakage detection
-# ---------------------------------------------------------------------------
 
 def _feature_signature(record: dict[str, Any]) -> frozenset:
     """The set of metric names in a record — the feature the legacy datasets
@@ -175,10 +167,6 @@ def detect_label_leakage(records: Sequence[dict[str, Any]]) -> LeakageReport:
     )
 
 
-# ---------------------------------------------------------------------------
-# Metrics
-# ---------------------------------------------------------------------------
-
 @dataclass
 class EvaluationResult:
     dataset: Dataset
@@ -247,7 +235,7 @@ def evaluate_dataset(
 
         try:
             diagnosis = diagnoser(record)
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             diagnosis = {"rootCause": "error", "confidence": 0.0, "candidates": {}, "error": str(exc)}
 
         predicted = str(diagnosis.get("rootCause") or "unknown")
@@ -284,10 +272,6 @@ def evaluate_dataset(
     result.total_ms = (time.perf_counter() - started) * 1000
     return result
 
-
-# ---------------------------------------------------------------------------
-# Reporting
-# ---------------------------------------------------------------------------
 
 def render_report(result: EvaluationResult) -> str:
     """Render the evaluation as text, with provenance and leakage front and

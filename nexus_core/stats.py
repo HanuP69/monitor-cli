@@ -52,14 +52,8 @@ __all__ = [
     "EwmaBaseline",
 ]
 
-# 1.4826 is the consistency constant that makes MAD a consistent estimator
-# of the standard deviation for normally distributed data.
 MAD_TO_SIGMA = 1.4826
 
-
-# ---------------------------------------------------------------------------
-# Descriptive statistics
-# ---------------------------------------------------------------------------
 
 def median(values: Sequence[float]) -> float:
     """The median. Robust to outliers, unlike the mean."""
@@ -92,10 +86,6 @@ def robust_sigma(values: Sequence[float]) -> float:
         return MAD_TO_SIGMA * mad_value
     return float(np.std(array))
 
-
-# ---------------------------------------------------------------------------
-# Z-score
-# ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class ZScore:
@@ -155,7 +145,6 @@ def zscore(
     deviation = value - centre
 
     if sigma <= 0:
-        # A perfectly flat window: the z-score is undefined, not infinite.
         return ZScore(
             z=0.0,
             baseline=centre,
@@ -174,10 +163,6 @@ def zscore(
         usable=True,
     )
 
-
-# ---------------------------------------------------------------------------
-# EWMA
-# ---------------------------------------------------------------------------
 
 def ewma(series: Sequence[float], alpha: float = 0.3) -> float:
     """The exponentially weighted moving average of a series."""
@@ -206,10 +191,6 @@ def ewma_control_limit(sigma: float, n: int, alpha: float = 0.3) -> float:
     factor = math.sqrt((alpha / (2.0 - alpha)) * (1.0 - (1.0 - alpha) ** (2 * n)))
     return sigma * factor
 
-
-# ---------------------------------------------------------------------------
-# Change-point detection
-# ---------------------------------------------------------------------------
 
 def change_points(
     series: Sequence[float],
@@ -267,10 +248,6 @@ def change_points(
     return detected
 
 
-# ---------------------------------------------------------------------------
-# Online baselines
-# ---------------------------------------------------------------------------
-
 @dataclass
 class RobustBaseline:
     """A rolling window with a robust (median + MAD) baseline.
@@ -287,9 +264,6 @@ class RobustBaseline:
     values: deque = field(default_factory=deque, init=False)
 
     def __post_init__(self) -> None:
-        # The deque must carry the window bound. A plain `deque()` grows
-        # without limit, and a monitoring daemon that runs for a week would
-        # accumulate every sample it ever saw.
         self.values = deque(self.values, maxlen=self.window)
 
     def observe(self, value: float) -> ZScore:
@@ -357,7 +331,6 @@ class EwmaBaseline:
         limit = ewma_control_limit(max(self.sigma, self.min_sigma), self.count, self.alpha)
         z = deviation / limit if limit > 0 else 0.0
 
-        # Fold the observation in.
         self.count += 1
         delta = value - self.mean
         self.mean += delta / self.count

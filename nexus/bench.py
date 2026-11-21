@@ -1,35 +1,8 @@
-"""The synthetic benchmark harness.
-
-Runs the same scenarios through three engines and reports every metric:
-
-| engine | what it is |
-| --- | --- |
-| `legacy_softmax` | the baseline engine this project inherited — hand-tuned weights and a softmax, presented as a posterior |
-| `rule_based` | the explainable one-hop heuristic an on-call engineer would apply |
-| `bayesian_topological` | the engine in `nexus_core.engine` |
-
-The comparison is run on a **held-out split**: the scenarios are generated
-from two different seeds, and only the second is scored. Nothing is fitted,
-so the split is about *the data*, not about tuning — but it is still the
-right discipline, and it is reported.
-
-## What this benchmark does and does not show
-
-It shows that the causal model beats a magnitude heuristic **on data whose
-labels are not recoverable from the input**, and that the gap widens as the
-symptom magnitude becomes less informative.
-
-It does not show anything about the real world. The generator and the engine
-share a causal assumption — that a symptom degrades as it travels up a
-dependency chain — so this is a controlled experiment on that assumption
-rather than evidence about it. The sensitivity analysis exists precisely to
-show how much the result depends on the exact parameterisation.
-"""
+"""Synthetic and empirical benchmark harness for diagnosis engine evaluation."""
 
 from __future__ import annotations
 
 import copy
-import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -45,17 +18,6 @@ from .topology.fixtures import FIXTURE_TOPOLOGY
 
 log = logging.getLogger(__name__)
 
-# The synthetic scenarios are generated on a graph supplied by the caller.
-# When none is given the demo fixture is used, and the report records that
-# the topology's provenance is a fixture rather than a live pipeline. The
-# graph is no longer defined inline here: a demo fixture that looked like a
-# product default was exactly the hidden assumption the claims audit was
-# about. See `nexus/topology/fixtures.py`.
-
-
-# ---------------------------------------------------------------------------
-# Evidence assembly
-# ---------------------------------------------------------------------------
 
 def to_evidence(scenario) -> list[Evidence]:
     """Turn a generated scenario into the engine's evidence representation."""
@@ -79,10 +41,6 @@ def to_evidence(scenario) -> list[Evidence]:
         ))
     return items
 
-
-# ---------------------------------------------------------------------------
-# The three engines
-# ---------------------------------------------------------------------------
 
 def run_legacy(scenario, evidence: Sequence[Evidence]) -> dict[str, Any]:
     """The inherited engine, unchanged."""
@@ -140,10 +98,6 @@ ENGINES: dict[str, Callable[[Any, Sequence[Evidence]], dict[str, Any]]] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Leakage analysis
-# ---------------------------------------------------------------------------
-
 def metric_name_leakage(scenarios) -> dict[str, Any]:
     """Can the label be predicted from the metric names alone?
 
@@ -171,9 +125,6 @@ def metric_name_leakage(scenarios) -> dict[str, Any]:
     correct = sum(1 for s in seen if lookup[signature(s)] == s.root_cause)
     accuracy = correct / len(seen)
 
-    # The number of distinct signatures is the deeper signal: a template
-    # produces few signatures, and few signatures means few distinct
-    # "situations" to generalise over.
     signatures = {signature(s) for s in scenarios}
     leaked = accuracy >= 0.95 and len(signatures) < len(scenarios) * 0.2
     return {
@@ -280,10 +231,6 @@ def renaming_invariance(
     }
 
 
-# ---------------------------------------------------------------------------
-# Retrieval and its ablation
-# ---------------------------------------------------------------------------
-
 def _query_for(scenario) -> str:
     """The query the system builds from the observed symptoms.
 
@@ -349,11 +296,6 @@ def evaluate_rag(
             seen += 1
             if expected["id"] in retrieved_ids:
                 hits += 1
-            # The fault-level hit: did we retrieve *a* document describing the
-            # right fault, even if for the wrong component? This separates
-            # "the retrieval could not tell what kind of failure this was"
-            # from "the retrieval could not tell which component failed" —
-            # and the second is the topology's job, not the corpus's.
             for document in documents:
                 metadata = document.get("metadata") or {}
                 if isinstance(metadata, dict) and metadata.get("fault") == scenario.fault:
@@ -364,27 +306,12 @@ def evaluate_rag(
                 if isinstance(metadata, dict) and metadata.get("fault") == scenario.fault:
                     top1_fault_hits += 1
 
-        # --- the ablation -------------------------------------------------
         evidence = to_evidence(scenario)
 
         without = diagnose(scenario.service, evidence, scenario.topology)
         if without.root_cause == scenario.root_cause:
             without_rag_correct += 1
 
-        # The retrieved document contributes the FAILURE PATTERN — the
-        # metrics that characterise it — not a component attribution.
-        #
-        # The first version of this injected each retrieved document as log
-        # evidence attributed to the component the document was about, and
-        # it made the diagnosis **20 points worse**: the retrieval returns
-        # documents for several components, and each false attribution
-        # became a false piece of evidence. That is the difference between
-        # retrieval improving the evidence and manufacturing certainty.
-        #
-        # Only the *top-ranked* document's signature is used. Taking the
-        # union of the top five made it worse again, for the same reason:
-        # five documents means five components' worth of metrics, and
-        # everything starts looking like a source.
         signature: set[str] = set()
         if documents:
             metadata = documents[0].get("metadata") or {}
@@ -417,10 +344,6 @@ def evaluate_rag(
         ),
     }
 
-
-# ---------------------------------------------------------------------------
-# The harness
-# ---------------------------------------------------------------------------
 
 @dataclass
 class Report:
@@ -480,9 +403,6 @@ def run(
     started = time.perf_counter()
     topology = topology or FIXTURE_TOPOLOGY
 
-    # The training half is generated from one seed and the scored half from
-    # another. Nothing is fitted, so this is a data split rather than a
-    # tuning split — but it is reported as held out.
     training = generator.generate(topology, count=count // 2, seed=seed, amplify_rate=amplify_rate, regime=regime)
     heldout = generator.generate(topology, count=count // 2, seed=seed + 1000, amplify_rate=amplify_rate, regime=regime)
 
@@ -504,7 +424,7 @@ def run(
             evidence = to_evidence(scenario)
             try:
                 verdict = engine(scenario, evidence)
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception as exc:
                 log.exception("engine %s failed", name)
                 verdict = {"rootCause": None, "confidence": 0.0, "candidates": {},
                            "abstained": True, "abstainReason": str(exc)}
@@ -516,7 +436,6 @@ def run(
             ))
         report.engines[name] = calibration.summarise(predictions, space)
 
-    # --- Log-stripped ablation: measure how much logs help each engine ---
     log_stripped: dict[str, dict[str, Any]] = {}
     for name, engine in ENGINES.items():
         predictions = []
@@ -524,7 +443,7 @@ def run(
             evidence = [e for e in to_evidence(scenario) if e.kind != "log"]
             try:
                 verdict = engine(scenario, evidence)
-            except Exception as exc:  # pragma: no cover
+            except Exception as exc:
                 verdict = {"rootCause": None, "confidence": 0.0, "candidates": {},
                            "abstained": True, "abstainReason": str(exc)}
             predictions.append(calibration.Prediction(
@@ -544,7 +463,7 @@ def run(
     if rag:
         try:
             report.rag = evaluate_rag(heldout)
-        except Exception as exc:  # pragma: no cover - depends on the database
+        except Exception as exc:
             log.warning("the retrieval evaluation could not run: %s", exc)
             report.rag = {"detail": f"the retrieval evaluation could not run: {exc}"}
 
@@ -595,10 +514,6 @@ def run_sensitivity(
     DISTRIBUTIONS = original
     return results
 
-
-# ---------------------------------------------------------------------------
-# Rendering
-# ---------------------------------------------------------------------------
 
 def render(report: Report) -> str:
     lines: list[str] = []

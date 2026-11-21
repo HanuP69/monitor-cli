@@ -38,10 +38,6 @@ AVAILABLE, REASON = _stack_available()
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason=REASON)
 
 
-# --------------------------------------------------------------------------
-# Helpers
-# --------------------------------------------------------------------------
-
 @pytest.fixture(scope="module")
 def client():
     """An API client with its own operator session.
@@ -181,10 +177,6 @@ def worker():
         _compose("start", service)
 
 
-# --------------------------------------------------------------------------
-# The outbox
-# --------------------------------------------------------------------------
-
 def test_creating_an_incident_writes_an_outbox_row(client):
     """The write side of the guarantee: the pending event exists.
 
@@ -238,7 +230,6 @@ def test_the_published_message_carries_the_outbox_id(client):
     row = _outbox_row(incident_id)
 
     with db.connection() as conn:
-        # Find the message for this outbox row in the stream.
         stream = db.fetch_one(
             conn,
             "SELECT topic FROM outbox WHERE aggregate_id = %s",
@@ -260,10 +251,6 @@ def test_the_published_message_carries_the_outbox_id(client):
     assert matching[0]["incident_id"] == incident_id
 
 
-# --------------------------------------------------------------------------
-# The worker
-# --------------------------------------------------------------------------
-
 def test_the_incident_ends_up_diagnosed(client, worker):
     """The whole path: create -> outbox -> stream -> worker -> diagnosis."""
     incident_id = _new_incident(client)
@@ -276,9 +263,6 @@ def test_the_incident_ends_up_diagnosed(client, worker):
     )
     assert diagnosis["confidence"] is not None
 
-    # The incident ends up either diagnosed, or awaiting approval because
-    # the workflow proposed a consequential action. Both are terminal
-    # states of the investigation; ESCALATED would mean it abstained.
     assert _incident_status(incident_id) in {"DIAGNOSED", "AWAITING_APPROVAL"}
 
 
@@ -443,10 +427,6 @@ def test_a_stale_worker_cannot_overwrite_a_newer_result(client):
     assert updated == 0, "a stale worker overwrote the newer result"
 
 
-# --------------------------------------------------------------------------
-# The investigation
-# --------------------------------------------------------------------------
-
 def test_the_investigation_does_not_duplicate_evidence(client, worker):
     """The investigation must not read back its own output.
 
@@ -473,17 +453,12 @@ def test_the_investigation_does_not_duplicate_evidence(client, worker):
 
     assert rows
 
-    # The symptoms must appear exactly once each. If the investigator
-    # collected every row in the table it would re-write the symptoms it
-    # read, and the table would grow on every pass.
     symptom_rows = [r for r in rows if r["source"].startswith("symptom:")]
     assert symptom_rows, "the incident's symptoms are missing"
     for row in symptom_rows:
         assert row["n"] == 1, f"the symptom {row['source']} was written {row['n']} times"
     assert len(symptom_rows) == 2, "the symptoms were duplicated"
 
-    # The trace evidence is bounded: it reports the slowest requests, not
-    # every request that ever happened.
     assert trace_count <= 5, f"{trace_count} trace spans were gathered; the bound is 5"
 
 
@@ -521,7 +496,6 @@ def test_the_investigation_gathers_trace_evidence(client, worker):
 
     incident_id = _new_incident(client)
 
-    # Generate some traffic so there are spans in the window.
     traceparent = new_traceparent()
     try:
         httpx.post(

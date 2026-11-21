@@ -35,17 +35,13 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 VALID_ROLES = {"ADMIN", "OPERATOR", "VIEWER"}
 
 
-# ---------------------------------------------------------------------------
-# Password hashing
-# ---------------------------------------------------------------------------
-
 def hash_password(password: str) -> tuple[str, str]:
     """Return (salt_hex, hash_hex), matching the Node baseline exactly."""
     cfg = get_settings()
     salt = secrets.token_bytes(16).hex()
     digest = hashlib.scrypt(
         password.encode("utf-8"),
-        salt=salt.encode("utf-8"),  # Node used the hex *string* as the salt.
+        salt=salt.encode("utf-8"),
         n=cfg.scrypt_n,
         r=cfg.scrypt_r,
         p=cfg.scrypt_p,
@@ -71,10 +67,6 @@ def verify_password(password: str, salt: str, expected_hash: str) -> bool:
     return hmac.compare_digest(digest, expected_hash)
 
 
-# ---------------------------------------------------------------------------
-# Schemas
-# ---------------------------------------------------------------------------
-
 class RegisterRequest(BaseModel):
     email: str
     password: str
@@ -86,10 +78,6 @@ class LoginRequest(BaseModel):
     email: str
     password: str
 
-
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
 
 @router.post("/register")
 def register(payload: RegisterRequest) -> dict[str, Any]:
@@ -112,7 +100,7 @@ def register(payload: RegisterRequest) -> dict[str, Any]:
                 """,
                 (email, password_hash, salt, payload.name, payload.role),
             )
-    except Exception as exc:  # unique violation
+    except Exception as exc:
         if "unique" in str(exc).lower():
             raise HTTPException(status_code=409, detail="User already exists") from exc
         raise

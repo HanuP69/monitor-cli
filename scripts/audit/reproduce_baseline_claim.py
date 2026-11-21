@@ -53,7 +53,6 @@ def run_pipeline(records: list[dict]) -> tuple[int, collections.Counter, int]:
     empty_evidence = 0
 
     for record in records:
-        # Exactly what main.py builds for a request carrying no topology.
         state = InvestigationState(
             incident_id=record["id"],
             service=record["service"],

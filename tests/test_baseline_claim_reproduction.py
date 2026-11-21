@@ -35,11 +35,11 @@ if str(AGENT_ENGINE) not in sys.path:
     sys.path.insert(0, str(AGENT_ENGINE))
 
 try:
-    from graph import build_investigation_graph  # noqa: F401
-    from schemas import InvestigationState  # noqa: F401
+    from graph import build_investigation_graph
+    from schemas import InvestigationState
 
     LANGGRAPH_AVAILABLE = True
-except Exception as exc:  # pragma: no cover - depends on the environment
+except Exception as exc:
     LANGGRAPH_AVAILABLE = False
     IMPORT_ERROR = exc
 
@@ -64,7 +64,6 @@ def _run_pipeline(records: list[dict]):
     empty_evidence = 0
 
     for record in records:
-        # No nodes, no edges, no topology — this is what benchmark.js sends.
         state = InvestigationState(
             incident_id=record["id"],
             service=record["service"],
@@ -132,7 +131,6 @@ def test_the_baseline_engine_predicts_service_names_not_labels():
         f"the baseline predicted these label classes: {sorted(predicted_labels)}"
     )
 
-    # Every prediction is a service name from the dataset, not a label.
     service_names = {r["service"] for name in DATASET_NAMES for r in _records(name)}
     unexpected = set(all_predictions) - service_names - LABEL_CLASSES
     assert not unexpected, f"unexpected predictions: {unexpected}"

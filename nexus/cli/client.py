@@ -35,10 +35,6 @@ def get_api_url() -> str:
     ).rstrip("/")
 
 
-# ---------------------------------------------------------------------------
-# Session storage
-# ---------------------------------------------------------------------------
-
 def save_session(session_id: str, user: dict[str, Any]) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -67,10 +63,6 @@ def clear_session() -> None:
             pass
 
 
-# ---------------------------------------------------------------------------
-# Client
-# ---------------------------------------------------------------------------
-
 class NexusClient:
     """Thin wrapper over the NEXUS HTTP API.
 
@@ -96,7 +88,6 @@ class NexusClient:
     def __exit__(self, *exc) -> None:
         self.close()
 
-    # -- plumbing ---------------------------------------------------------
 
     def request(self, method: str, path: str, **kwargs) -> dict[str, Any]:
         session_id = self.session_id
@@ -137,7 +128,6 @@ class NexusClient:
     def patch(self, path: str, **kwargs) -> dict[str, Any]:
         return self.request("PATCH", path, **kwargs)
 
-    # -- resources --------------------------------------------------------
 
     def health(self) -> dict[str, Any]:
         return self.get("/api/health")
@@ -176,7 +166,6 @@ class NexusClient:
     def seed(self) -> dict[str, Any]:
         return self.post("/api/admin/seed")
 
-    # -- actions -----------------------------------------------------------
 
     def actions(self, **params) -> dict[str, Any]:
         clean = {k: v for k, v in params.items() if v is not None}
@@ -199,8 +188,6 @@ class NexusClient:
 
     def verify_action(self, action_id: str, tolerance: float = 0.25,
                       wait_seconds: int = 45) -> dict[str, Any]:
-        # The verification waits for the component to come back, so the
-        # request needs longer than the default timeout.
         return self.post(
             f"/api/actions/{action_id}/verify",
             json={"tolerance": tolerance, "wait_seconds": wait_seconds},

@@ -31,7 +31,6 @@ def metric(component, name, z, value=100.0, direction="up", observed_at=None):
 def test_distribution_overrides_change_the_posterior():
     ev = [metric("redis", "pool_wait_ms", 12.0), metric("payment-service", "latency_ms", 6.0)]
     v_default = diagnose("payment-service", ev, TOPOLOGY)
-    # Force "affected" to be very narrow around 12 and "propagated" around 6
     v_override = diagnose(
         "payment-service", ev, TOPOLOGY,
         distribution_overrides={"affected": (12.0, 0.5), "propagated": (6.0, 0.5), "healthy": (0.0, 1.2)},
@@ -48,8 +47,6 @@ def test_temporal_decay_disabled_by_default():
           metric("payment-service", "latency_ms", 6.0, observed_at=now)]
     v_off = diagnose("payment-service", ev, TOPOLOGY)
     v_on = diagnose("payment-service", ev, TOPOLOGY, detected_at=now, temporal_decay=0.1)
-    # Decay off -> redis wins. With a 5-minute staleness and gentle decay
-    # the redis signal is still dominant, so redis still wins.
     assert v_off.root_cause == "redis"
     assert v_on.root_cause == "redis"
 
@@ -69,8 +66,6 @@ def test_direction_aware_dampens_conflicting_direction():
     ev_down = [metric("redis", "pool_wait_ms", 12.0, direction="down")]
     v_up = diagnose("payment-service", ev_up, TOPOLOGY, direction_aware=True)
     v_down = diagnose("payment-service", ev_down, TOPOLOGY, direction_aware=True)
-    # up is the expected direction for an affected component; down should be
-    # weaker (or abstain). Either way, confidence must not increase.
     assert (v_down.confidence or 0) <= (v_up.confidence or 0) + 1e-9
 
 
@@ -78,7 +73,6 @@ def test_direction_aware_can_be_disabled():
     ev = [metric("redis", "pool_wait_ms", 12.0, direction="down")]
     v_on = diagnose("payment-service", ev, TOPOLOGY, direction_aware=True)
     v_off = diagnose("payment-service", ev, TOPOLOGY, direction_aware=False)
-    # Disabling should not reduce confidence vs enabling (it removes a dampener).
     assert (v_off.confidence or 0) >= (v_on.confidence or 0) - 1e-9
 
 
@@ -88,24 +82,18 @@ def test_fit_distributions_returns_none_below_threshold():
 
 
 def test_multi_fault_reports_independent_causes():
-    # Two independent faults: redis AND postgres (neither depends on the other).
     ev = [
         metric("redis", "pool_wait_ms", 12.0),
         metric("postgres", "db_latency", 11.0),
     ]
     v_single = diagnose("payment-service", ev, TOPOLOGY, multi_fault=False)
     v_multi = diagnose("payment-service", ev, TOPOLOGY, multi_fault=True)
-    # Single-fault mode cannot separate two equally strong symptoms -> abstains.
     assert v_single.abstained is True
-    # Multi-fault mode reports both independent causes instead of abstaining.
     assert v_multi.abstained is False
     assert set(v_multi.joint_root_causes) == {"redis", "postgres"}, v_multi.joint_root_causes
 
 
 def test_multi_fault_does_not_report_victim_as_second_cause():
-    # Only redis failed; postgres is a victim (depends on redis transitively
-    # via payment-service? no — here postgres is a direct dep of payment-service
-    # and redis is independent). Use a single cause.
     ev = [metric("redis", "pool_wait_ms", 12.0)]
     v = diagnose("payment-service", ev, TOPOLOGY, multi_fault=True)
     assert v.joint_root_causes == ["redis"]

@@ -64,8 +64,6 @@ class PrometheusEvidence:
         for service, metric in pairs:
             if not service or not metric:
                 continue
-            # Convention: metric name is `{service}_{metric}` or just `{metric}`
-            # labelled by `service`. We try the labelled form first.
             promql = f'{metric}{{service="{service}"}}'
             results = self._query(promql, around)
             if not results:

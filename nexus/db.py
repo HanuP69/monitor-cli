@@ -1,10 +1,4 @@
-"""The only module in NEXUS that talks to PostgreSQL.
-
-Everything else goes through this one, so that the transactional boundaries
-are visible in one place. In particular the outbox write lives here
-(ADR 0003): an incident and its pending event are committed in a single
-transaction, and there is no code path that writes one without the other.
-"""
+"""PostgreSQL database interface, pooling, and migration runner."""
 
 from __future__ import annotations
 
@@ -72,10 +66,6 @@ _pool_lock = threading.Lock()
 _vector_state: bool | None = None
 
 
-# ---------------------------------------------------------------------------
-# Pool lifecycle
-# ---------------------------------------------------------------------------
-
 def get_pool(settings: Settings | None = None) -> ConnectionPool:
     """Return the process-wide connection pool, creating it on first use."""
     global _pool
@@ -138,10 +128,6 @@ def transaction() -> Iterator[psycopg.Connection]:
             yield conn
 
 
-# ---------------------------------------------------------------------------
-# Query helpers
-# ---------------------------------------------------------------------------
-
 def fetch_one(conn: psycopg.Connection, sql: str, params: Sequence[Any] | dict | None = None) -> dict | None:
     with conn.cursor() as cur:
         cur.execute(sql, params)
@@ -159,10 +145,6 @@ def execute(conn: psycopg.Connection, sql: str, params: Sequence[Any] | dict | N
         cur.execute(sql, params)
         return cur.rowcount
 
-
-# ---------------------------------------------------------------------------
-# Migrations
-# ---------------------------------------------------------------------------
 
 def vector_available(conn: psycopg.Connection) -> bool:
     """Whether pgvector is usable in this database.
@@ -186,7 +168,7 @@ def vector_available(conn: psycopg.Connection) -> bool:
     try:
         execute(conn, "CREATE EXTENSION IF NOT EXISTS vector")
         _vector_state = True
-    except psycopg.Error as exc:  # pragma: no cover - depends on server build
+    except psycopg.Error as exc:
         log.warning("pgvector present but could not be enabled: %s", exc)
         _vector_state = False
     return _vector_state
@@ -200,11 +182,7 @@ def render_schema(conn: psycopg.Connection) -> tuple[str, bool]:
     return _VECTOR_BLOCK.sub("-- pgvector unavailable: vector objects skipped.", raw), False
 
 
-# A fixed advisory-lock key. Two migrators running at once would otherwise
-# race on `CREATE TABLE IF NOT EXISTS` and one would fail with a duplicate
-# pg_type error. The lock makes concurrent migration safe, which matters
-# because both the CLI (`nexus up`) and the API container migrate on start.
-MIGRATION_LOCK_KEY = 0x4E455855  # "NEXU"
+MIGRATION_LOCK_KEY = 0x4E455855
 
 
 def migrate(settings: Settings | None = None) -> dict:
@@ -219,7 +197,6 @@ def migrate(settings: Settings | None = None) -> dict:
     applied: list[str] = []
 
     with get_pool(cfg).connection() as conn:
-        # Serialise against any other migrator.
         conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_KEY,))
         try:
             with conn.transaction():

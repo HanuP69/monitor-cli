@@ -67,7 +67,6 @@ def critic(
     """
     disagree = _disagreement(math_candidates or {}, llm_candidates or {})
 
-    # Normalise judge_verdict to a dict.
     jv = judge_verdict
     if hasattr(jv, "as_dict"):
         jv = jv.as_dict()
@@ -76,7 +75,6 @@ def critic(
     counter = jv.get("counterHypothesis") or jv.get("counter_hypothesis")
     evidence = evidence or []
 
-    # Components that actually produced evidence.
     evidenced = {
         (item.get("component") or (item.get("payload") or {}).get("service"))
         for item in evidence
@@ -85,9 +83,6 @@ def critic(
 
     counter_accepted = bool(counter) and counter in evidenced
 
-    # Missing evidence: components the Judge scored highly that have no
-    # evidence group of their own. These are the gaps a wider collection
-    # round might fill.
     missing: list[str] = []
     llm_top = max((llm_candidates or {}).items(), key=lambda kv: kv[1], default=(None, 0.0))[0]
     if (llm_top is not None and llm_top not in evidenced
@@ -97,12 +92,10 @@ def critic(
     if not disagree:
         recommendation = "accept_math"
     elif missing or (counter and not counter_accepted and counter):
-        # There is a concrete thing to go and check.
         recommendation = "gather_more"
     else:
         recommendation = "abstain"
 
-    # If the Judge abstained, never override toward the Judge.
     if jv.get("abstained"):
         if disagree:
             recommendation = "abstain"

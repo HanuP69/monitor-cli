@@ -1,46 +1,4 @@
-"""The fault catalogue.
-
-ADR 0009: every fault is a declarative document containing its injection
-procedure, its revert procedure, and its ground truth — including
-machine-checkable assertions.
-
-Three properties follow from that shape, and each one fixes a way this kind
-of tooling usually goes wrong:
-
-1. **The injection and the assertion live in the same document.** A
-   scenario cannot assert something it does not also break. The benchmark
-   harness is generated from the same files that perform the injection, so
-   the test and the fault cannot drift apart.
-
-2. **Every scenario declares how to undo itself.** Without a revert, scenario
-   *N* runs against the wreckage of scenario *N-1*, and the benchmark
-   measures compounding damage rather than the system.
-
-3. **Ground truth is separate from the evidence.** The `ground_truth`
-   block is used only to score the result. It is never visible to the
-   diagnosis path — the same separation the claims audit insisted on for the
-   benchmark datasets.
-
-## The `not_root_cause` field
-
-This is the important one. It encodes the distinction between the symptom
-and the cause: a 502 at the edge is a symptom, and the exhausted pool
-behind it is the cause. A scenario that only said "the root cause is redis"
-would not check that the engine had *not* blamed the edge.
-
-## Injection kinds
-
-| kind | how it works | privileges |
-| --- | --- | --- |
-| `app_fault` | `POST /admin/fault` on the fixture — slow, crash, leak | none |
-| `container` | `docker stop/start/kill/pause/unpause/disconnect` | docker CLI |
-| `http_request` | a request with a specific body | none |
-| `multi` | several steps, in order | as each step needs |
-
-The `app_fault` kind is preferred where it applies: it needs no privileged
-access, it is reversible exactly, and it does not require the Docker socket
-to be handed to anything.
-"""
+"""Fault catalogue defining failure patterns and root cause signatures."""
 
 from __future__ import annotations
 
@@ -60,7 +18,6 @@ log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CATALOGUE_DIR = REPO_ROOT / "chaos" / "catalog"
 
-# The container name prefix for the compose project.
 CONTAINER_PREFIX = "nexus-"
 
 
@@ -129,10 +86,6 @@ def get_scenario(scenario_id: str, directory: Path | None = None) -> Scenario:
     raise KeyError(f"unknown scenario '{scenario_id}'")
 
 
-# ---------------------------------------------------------------------------
-# The injector
-# ---------------------------------------------------------------------------
-
 def _container_name(target: str) -> str:
     if target.startswith(CONTAINER_PREFIX):
         return target
@@ -164,9 +117,6 @@ def _service_endpoint(target: str) -> tuple[str, int] | None:
     return str(host), int(port)
 
 
-# Targets that are compose *services* rather than named containers. The
-# worker is scaled, so its containers are nexus-worker-1, nexus-worker-2,
-# ... and stopping it means stopping the service.
 COMPOSE_SERVICES = {"worker": "worker", "relay": "relay"}
 
 
@@ -303,10 +253,6 @@ def revert(scenario: Scenario) -> dict[str, Any]:
     return _apply_fault(scenario.revert)
 
 
-# ---------------------------------------------------------------------------
-# Observation
-# ---------------------------------------------------------------------------
-
 def _incident_count() -> int:
     from . import db
 
@@ -398,10 +344,6 @@ def _trigger_match(incident_id: str, trigger: dict[str, Any]) -> bool:
     return False
 
 
-# ---------------------------------------------------------------------------
-# The assertion checks
-# ---------------------------------------------------------------------------
-
 def check_assertions(scenario: Scenario, incident: dict | None) -> list[dict[str, Any]]:
     """Check the scenario's assertions against what actually happened."""
     results: list[dict[str, Any]] = []
@@ -469,10 +411,6 @@ def check_assertions(scenario: Scenario, incident: dict | None) -> list[dict[str
     return results
 
 
-# ---------------------------------------------------------------------------
-# Running a scenario
-# ---------------------------------------------------------------------------
-
 def run(
     scenario_or_id: str | Scenario,
     detect_seconds: float = 45.0,
@@ -506,7 +444,6 @@ def run(
                 "passed": False,
             }
 
-        # Wait for the system to notice.
         deadline = time.time() + detect_seconds
         while time.time() < deadline:
             if _incident_count() > before:
@@ -515,7 +452,6 @@ def run(
             time.sleep(1.0)
 
         if incident:
-            # Give the worker a moment to finish diagnosing it.
             deadline = time.time() + 20
             while time.time() < deadline:
                 if _latest_diagnosis(incident["id"]):

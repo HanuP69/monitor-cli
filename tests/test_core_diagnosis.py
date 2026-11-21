@@ -26,7 +26,7 @@ AGENT_ENGINE = REPO_ROOT / "agent-engine"
 if str(AGENT_ENGINE) not in sys.path:
     sys.path.insert(0, str(AGENT_ENGINE))
 
-from nexus_core.diagnosis import (  # noqa: E402
+from nexus_core.diagnosis import (
     classify_metric_primitive,
     get_downstream_descendants,
     infer_root_cause_topological,
@@ -127,10 +127,6 @@ def test_descendants_are_unchanged():
     assert get_downstream_descendants("order-service", TOPOLOGY) == \
         legacy.get_downstream_descendants("order-service", TOPOLOGY)
 
-
-# --------------------------------------------------------------------------
-# The inherited defects, pinned so Phase 5's change is visible
-# --------------------------------------------------------------------------
 
 def test_the_error_rate_misclassification_is_still_present():
     """**Inherited defect.** `error_rate` is classified as TRAFFIC.

@@ -45,10 +45,6 @@ def metric(component: str, name: str, z: float, value: float = 100.0) -> Evidenc
     )
 
 
-# --------------------------------------------------------------------------
-# The causal direction
-# --------------------------------------------------------------------------
-
 def test_transitive_dependencies_follow_the_registry_direction():
     """`payment-service -> redis` means payment-service depends on redis."""
     assert transitive_dependencies("payment-service", TOPOLOGY) == {"redis", "postgres"}
@@ -102,10 +98,6 @@ def test_a_transitive_dependency_explains_the_symptom():
     assert verdict.root_cause == "redis"
 
 
-# --------------------------------------------------------------------------
-# Magnitude
-# --------------------------------------------------------------------------
-
 def test_the_engine_uses_the_magnitude_of_the_evidence():
     """A component with a large deviation is more likely the source than one
     with a small one, even when both are affected."""
@@ -133,13 +125,8 @@ def test_a_diagnostic_metric_overrides_the_dependency_explanation():
     with_signature = diagnose(
         "payment-service", evidence, TOPOLOGY, signature_metrics=["pool_wait_ms"]
     )
-    # Both agree here, but the signature must not *hurt*.
     assert with_signature.root_cause == without.root_cause == "redis"
 
-
-# --------------------------------------------------------------------------
-# Abstention
-# --------------------------------------------------------------------------
 
 def test_the_engine_abstains_without_evidence():
     verdict = diagnose("payment-service", [], TOPOLOGY)
@@ -156,8 +143,6 @@ def test_the_engine_abstains_when_the_candidates_are_too_close():
         metric("postgres", "pool_wait_ms", 10.0),
     ]
     verdict = diagnose("payment-service", evidence, TOPOLOGY)
-    # Whatever it concludes, it must not be confidently wrong: the two
-    # candidates are symmetric, so the margin must be small.
     assert verdict.margin is None or verdict.margin < 0.5
 
 
@@ -174,10 +159,6 @@ def test_the_hypothesis_space_is_reported():
     assert set(verdict.hypothesis_space) == set(verdict.candidates)
     assert "redis" in verdict.hypothesis_space
 
-
-# --------------------------------------------------------------------------
-# The generator does not leak the label
-# --------------------------------------------------------------------------
 
 def test_the_generated_label_is_not_recoverable_from_the_metric_names():
     """The benchmark must not be solvable by memorising the metric names."""
@@ -219,13 +200,8 @@ def test_the_generator_produces_distractors():
         for scenario in scenarios
         for symptom in scenario.evidence
     }
-    # Every component in the topology should show up somewhere.
     assert len(affected) >= 4, f"only {affected} appeared in the evidence"
 
-
-# --------------------------------------------------------------------------
-# The comparison
-# --------------------------------------------------------------------------
 
 def _evidence_for(scenario):
     items = [
@@ -290,15 +266,12 @@ def test_the_engine_beats_the_multi_hop_baseline():
 
 def test_multi_hop_baseline_handles_transitive_dependencies():
     """Verify that multi-hop baseline traverses deep dependency chains."""
-    # postgres fails, but order-service and payment-service are symptomatic victims
     evidence = [
         metric("order-service", "latency_ms", 18.0),
         metric("payment-service", "latency_ms", 12.0),
         metric("postgres", "pool_wait_ms", 10.0),
     ]
-    # 1-hop checks only order-service's direct dependencies (e.g. payment-service)
     res_one_hop = rule_based_diagnose("order-service", evidence, TOPOLOGY)
-    # multi-hop checks full transitive chain and finds postgres as causal sink
     res_multi_hop = rule_based_multi_hop_diagnose("order-service", evidence, TOPOLOGY)
 
     assert res_multi_hop["rootCause"] == "postgres"
@@ -363,10 +336,6 @@ def test_the_engine_is_invariant_to_renaming_the_components():
         "components renamed — it is memorising names, not reasoning"
     )
 
-
-# --------------------------------------------------------------------------
-# Calibration
-# --------------------------------------------------------------------------
 
 def test_a_fixed_confidence_is_not_calibrated():
     """The baseline's fixed 0.8 is the reason its Brier score is so bad.

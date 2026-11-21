@@ -60,10 +60,6 @@ def _incident(client, service="payment-service") -> str:
     return incident_id
 
 
-# --------------------------------------------------------------------------
-# Recovery: XAUTOCLAIM
-# --------------------------------------------------------------------------
-
 def test_a_message_left_pending_by_a_dead_consumer_is_reclaimable(client):
     """The recovery mechanism.
 
@@ -83,7 +79,6 @@ def test_a_message_left_pending_by_a_dead_consumer_is_reclaimable(client):
         bus.ensure_group(stream, group)
         bus.publish(stream, {"id": "evt-1", "incident_id": "INC-REL-TEST"})
 
-        # Consumer A reads it and never acknowledges — a crash.
         delivered = bus.read_new(stream, group, consumer_a, count=1, block_ms=1000)
         assert delivered, "the message was not delivered"
         message_id = delivered[0][0]
@@ -92,11 +87,8 @@ def test_a_message_left_pending_by_a_dead_consumer_is_reclaimable(client):
             "the unacknowledged message is not pending"
         )
 
-        # A fresh consumer cannot get it with an ordinary read: it has
-        # already been delivered to the group.
         assert bus.read_new(stream, group, consumer_b, count=1, block_ms=300) == []
 
-        # But it can be reclaimed once it has been idle long enough.
         time.sleep(0.2)
         reclaimed = bus.claim_stale(
             stream, group, consumer_b, min_idle_ms=100, settings=None
@@ -104,7 +96,6 @@ def test_a_message_left_pending_by_a_dead_consumer_is_reclaimable(client):
         assert reclaimed, "the abandoned message was not reclaimed"
         assert reclaimed[0][0] == message_id
 
-        # After the reclaim it belongs to the new consumer.
         bus.acknowledge(stream, group, message_id)
         assert bus.pending_count(stream, group) == 0
     finally:
@@ -127,7 +118,6 @@ def test_claiming_respects_the_idle_timeout(client):
         bus.publish(stream, {"id": "evt-2"})
         bus.read_new(stream, group, "busy-consumer", count=1, block_ms=1000)
 
-        # A long idle timeout means it is not reclaimable yet.
         assert bus.claim_stale(stream, group, "other", min_idle_ms=60000) == []
     finally:
         try:
@@ -135,10 +125,6 @@ def test_claiming_respects_the_idle_timeout(client):
         except Exception:
             pass
 
-
-# --------------------------------------------------------------------------
-# Idempotency
-# --------------------------------------------------------------------------
 
 def test_the_idempotency_marker_and_the_diagnosis_are_committed_together(client):
     """If the marker is committed without the result, a retry would skip the
@@ -191,10 +177,6 @@ def bus_read(worker):
         settings=worker.settings,
     )
 
-
-# --------------------------------------------------------------------------
-# The fencing token
-# --------------------------------------------------------------------------
 
 def test_a_stale_worker_cannot_write(client):
     """The lease's `lease_epoch` is a fencing token.
@@ -299,10 +281,6 @@ def test_an_expired_lease_can_be_taken_over(client):
     assert epoch is not None, "an expired lease could not be taken over"
     assert epoch > 1, "the fencing token did not advance"
 
-
-# --------------------------------------------------------------------------
-# The scenarios themselves
-# --------------------------------------------------------------------------
 
 def test_the_duplicate_delivery_scenario_passes(client):
     """The scenario is the demonstration; this asserts that the

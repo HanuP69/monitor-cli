@@ -230,7 +230,6 @@ class OTelTopology:
             with db.connection() as conn:
                 return _fetch(conn)
         except Exception:
-            # No database, no spans table, or no connectivity: degrade.
             return [], []
 
     def _build(self) -> dict[str, list[str]]:
@@ -242,8 +241,6 @@ class OTelTopology:
 
         parents, all_spans = self._rows()
 
-        # Map (trace_id, span_id) -> service, so a parent_span_id can be
-        # resolved to the service that owns it.
         parent_service: dict[tuple[str, str], str] = {}
         for row in all_spans:
             parent_service[(row["trace_id"], row["span_id"])] = row["service"]
@@ -266,8 +263,6 @@ class OTelTopology:
             if count >= self._min_edge_count:
                 edges[child].add(parent)
 
-        # Start from the merged base (registry/YAML) so metadata and any
-        # edges OTel did not observe survive.
         base: dict[str, list[str]] = {}
         if self._merge is not None:
             base = self._merge.get_topology()
@@ -303,7 +298,6 @@ class OTelTopology:
         for node in sorted(topology):
             meta = base_services.get(node)
             if meta is not None:
-                # Keep the discovered edges even when merging.
                 meta = ServiceMeta(
                     id=meta.id,
                     name=meta.name,
@@ -358,7 +352,6 @@ class YAMLTopology:
 
                 data = yaml.safe_load(text) or {}
         else:
-            # A path-like object.
             from pathlib import Path
 
             path = Path(source)

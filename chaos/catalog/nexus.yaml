@@ -1,21 +1,3 @@
-# NEXUS fault catalogue (ADR 0009).
-#
-# Every scenario declares three things:
-#
-#   inject    how the fault is introduced
-#   revert    how it is undone
-#   ground_truth  what should be true afterwards — including what must NOT
-#                 be blamed
-#
-# The `assertions` block is machine-checkable. A scenario that cannot be
-# asserted is not a scenario, it is a hope.
-#
-# The `not_root_cause` field is the important one: it encodes the
-# distinction between the symptom and the cause. A 502 at the edge is a
-# symptom; the exhausted pool behind it is the cause.
-#
-# Ground truth is used ONLY to score the result. It is never visible to
-# the diagnosis path.
 
 - id: nginx-upstream-timeout
   layer: edge

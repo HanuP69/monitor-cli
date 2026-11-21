@@ -32,10 +32,6 @@ DEFAULT_SERVICES = [
      "dependencies": [], "container": "nexus-postgres"},
 ]
 
-# The version the fixtures are running, and the one a rollback would return
-# to. The rollback action is refused when there is no previous version
-# recorded — there is no deployment history to roll back to, and pretending
-# otherwise would be worse than refusing.
 SERVICE_VERSIONS = {
     "gateway": ("2.0.0", "1.9.0"),
     "order-service": ("2.0.0", "1.9.0"),
@@ -75,12 +71,6 @@ def health() -> dict[str, Any]:
     }
 
 
-# Where each service can be reached **from inside the compose network**.
-#
-# These are the in-network addresses, not the published host ports: the
-# verifier and the executor both run inside the API container, where
-# `127.0.0.1` is the container itself. The *host* addresses live in
-# `nexus.config.json`, which is what the monitoring daemon scrapes.
 SERVICE_ENDPOINTS = {
     "gateway": ("nginx", 80, "/metrics"),
     "order-service": ("order-service", 3001, "/metrics"),
@@ -90,7 +80,6 @@ SERVICE_ENDPOINTS = {
     "postgres": ("postgres", 5432, None),
 }
 
-# The published address, which is what a tool running on the host uses.
 SERVICE_PUBLIC_ENDPOINTS = {
     "gateway": ("127.0.0.1", 8080),
     "order-service": ("127.0.0.1", 3001),
@@ -136,13 +125,8 @@ def seed() -> dict[str, Any]:
                     service.get("container"),
                     SERVICE_VERSIONS.get(service["id"], (None, None))[0],
                     SERVICE_VERSIONS.get(service["id"], (None, None))[1],
-                    # In-network address: used by the executor, the verifier
-                    # and the monitor, which all run inside the compose
-                    # network.
                     SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[0],
                     SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[1],
-                    # Published address: used by the fault injector and the
-                    # operator's CLI, which run on the host.
                     SERVICE_PUBLIC_ENDPOINTS.get(service["id"], ("127.0.0.1", None))[0],
                     SERVICE_PUBLIC_ENDPOINTS.get(service["id"], ("127.0.0.1", None))[1],
                     SERVICE_ENDPOINTS.get(service["id"], ("127.0.0.1", None, "/metrics"))[2],

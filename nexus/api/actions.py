@@ -80,10 +80,6 @@ def _actor(session: dict, requested: str | None) -> str:
     return requested or session.get("email") or session.get("name") or "unknown"
 
 
-# ---------------------------------------------------------------------------
-# Listing and inspection
-# ---------------------------------------------------------------------------
-
 @router.get("")
 def list_actions(
     incident_id: str | None = None,
@@ -140,10 +136,6 @@ def action_audit(action_id: str, session: dict = Depends(require_auth)) -> dict[
         entries.append(entry)
     return {"success": True, "count": len(entries), "data": entries}
 
-
-# ---------------------------------------------------------------------------
-# Approval
-# ---------------------------------------------------------------------------
 
 @router.post("/{action_id}/approve")
 def approve_action(
@@ -256,10 +248,6 @@ def reject_action(
     return {"success": True, "data": _with_parsed(_action_row(action_id))}
 
 
-# ---------------------------------------------------------------------------
-# Execution
-# ---------------------------------------------------------------------------
-
 @router.post("/{action_id}/execute")
 def execute_action(
     action_id: str,
@@ -278,10 +266,6 @@ def execute_action(
 
     return {"success": True, "data": result}
 
-
-# ---------------------------------------------------------------------------
-# Verification
-# ---------------------------------------------------------------------------
 
 @router.post("/{action_id}/verify")
 def verify_action(

@@ -39,13 +39,8 @@ router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 EVIDENCE_BUCKETS = {"metric", "log", "dependency", "historical", "trace", "deployment", "container"}
 
-# Cache-aside for hot incident dossiers.
 _incident_cache = CacheAside(ttl=300)
 
-
-# ---------------------------------------------------------------------------
-# Schemas
-# ---------------------------------------------------------------------------
 
 class IncidentCreate(BaseModel):
     id: str
@@ -85,10 +80,6 @@ class DiagnosisWrite(BaseModel):
     hypothesisSpace: list[str] = Field(default_factory=list)
     priors: dict[str, float] = Field(default_factory=dict)
 
-
-# ---------------------------------------------------------------------------
-# Serialisation
-# ---------------------------------------------------------------------------
 
 def _num(value) -> float | None:
     """PostgreSQL NUMERIC arrives as `Decimal`. The API speaks floats."""
@@ -163,10 +154,6 @@ def _incident_payload(conn, row) -> dict[str, Any]:
         }
     return incident
 
-
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
 
 @router.get("")
 def list_incidents(
@@ -258,10 +245,6 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
                     (
                         payload.id,
                         kind,
-                        # The `symptom:` prefix distinguishes the symptoms that
-                        # were recorded when the incident was raised from the
-                        # evidence an investigation gathers later. Without it
-                        # the investigator reads its own output back as input.
                         "symptom:" + str(
                             symptom.get("service") or symptom.get("target") or payload.service
                         ),
@@ -271,7 +254,6 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
                     ),
                 )
 
-            # ADR 0003: the pending event is committed with the incident.
             db.execute(
                 conn,
                 """
@@ -294,8 +276,6 @@ def create_incident(payload: IncidentCreate, session: dict = Depends(require_aut
                 ),
             )
     except Exception as exc:
-        # A duplicate incident id and a duplicate open condition are both
-        # conflicts the caller can act on, not server faults.
         if "incidents_one_open_per_fingerprint" in str(exc):
             raise HTTPException(
                 status_code=409,

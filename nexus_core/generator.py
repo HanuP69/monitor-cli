@@ -39,8 +39,6 @@ __all__ = [
     "FAULTS",
 ]
 
-# Generic metric names. Deliberately free of component names, so that no
-# metric can be matched to a label by its spelling.
 METRIC_POOL = [
     "latency_ms",
     "error_rate",
@@ -52,22 +50,6 @@ METRIC_POOL = [
     "retry_rate",
 ]
 
-# Each fault produces a characteristic *pattern* of metrics, split into two
-# roles:
-#
-#   primary   the diagnostic metric. It appears at the SOURCE of the fault,
-#             and it is what identifies the failure pattern.
-#   secondary the generic symptom. It appears downstream, where the failure
-#             has already propagated.
-#
-# The split matters. A database whose connection pool is exhausted shows
-# `pool_wait_ms`; the service waiting on it shows latency and timeouts. If
-# the source and the victims showed the same metrics, then no symptom could
-# distinguish them, and the only evidence would be magnitude — which is
-# exactly the weakness the causal model is supposed to fix.
-#
-# The pattern identifies the fault type; it says nothing about which
-# component failed.
 FAULTS = {
     "slow": {
         "primary": ["queue_depth", "cpu_percent"],
@@ -92,10 +74,6 @@ FAULTS = {
 }
 
 
-# Generic metrics. A distractor component is not part of the failure, so it
-# shows a generic symptom. It must not show a *diagnostic* metric, or the
-# diagnostic metric stops discriminating between the source and the
-# distractors.
 GENERIC_METRICS = ["latency_ms", "timeout_rate", "retry_rate"]
 
 
@@ -111,18 +89,6 @@ class Scenario:
     evidence: list[dict[str, Any]] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
     topology: dict[str, list[str]] = field(default_factory=dict)
-
-    def as_dataset_record(self) -> dict[str, Any]:
-        """The shape the evaluation harness consumes."""
-        return {
-            "id": self.id,
-            "service": self.service,
-            "truth": self.root_cause,
-            "fault": self.fault,
-            "severity": self.severity,
-            "symptoms": self.evidence,
-            "logs": self.logs,
-        }
 
 
 def dependents(topology: dict[str, list[str]], component: str) -> set[str]:
@@ -141,8 +107,6 @@ def dependents(topology: dict[str, list[str]], component: str) -> set[str]:
 
 def _transitive(topology: dict[str, list[str]], component: str,
                 cache: dict[str, set[str]] | None = None) -> set[str]:
-    # Delegates to the engine's cycle-safe traversal so the generator and the
-    # engine agree on the closure, including on cyclic graphs.
     from .engine import transitive_dependencies
 
     return transitive_dependencies(component, topology, cache)
@@ -202,8 +166,6 @@ def generate(
 
         affected = {root_cause} | dependents(topology, root_cause)
 
-        # Components that are affected but are not the cause, ordered by how
-        # far they are from it: the closer, the worse the symptom.
         downstream = sorted(
             affected - {root_cause},
             key=lambda c: _distance(topology, c, root_cause),
@@ -211,26 +173,18 @@ def generate(
 
         evidence: list[dict[str, Any]] = []
 
-        # The cause itself: the diagnostic metric, plus strong symptoms.
         primary = spec["primary"]
         secondary = spec["secondary"]
         source_metrics = list(primary) + rng.sample(secondary, k=min(1, len(secondary)))
         for metric in source_metrics:
             evidence.append(_symptom(root_cause, metric, rng.uniform(9.0, 22.0), rng))
 
-        # Each dependent: only the generic symptoms, and milder the further
-        # away — but not so mild that it looks like noise, because a
-        # component that is genuinely affected always shows something
-        # abnormal.
         for component in downstream:
             distance = _distance(topology, component, root_cause)
             if regime == "retry_storm":
-                # Victims are worse than the cause.
                 band = (14.0, 30.0) if distance == 1 else (10.0, 26.0)
                 victim_metrics = secondary
             elif regime == "packet_loss":
-                # Victims show a different metric from the cause, so no
-                # metric name is shared between source and victim.
                 band = (4.0, 14.0) if distance == 1 else (2.0, 8.0)
                 victim_metrics = [m for m in GENERIC_METRICS if m not in source_metrics]
                 if not victim_metrics:
@@ -246,9 +200,6 @@ def generate(
             for metric in rng.sample(pool, k=min(count_metrics, len(pool))):
                 evidence.append(_symptom(component, metric, rng.uniform(*band), rng))
 
-        # Distractors: unrelated components with a mild symptom. Without
-        # these, "the affected set" would be trivially the dependency
-        # closure and the task would be too easy.
         unrelated = [
             c for c in components
             if c not in affected and not _depends_on(topology, c, root_cause)
@@ -260,10 +211,6 @@ def generate(
 
         rng.shuffle(evidence)
 
-        # Logs come from affected components across the propagation chain.
-        # In a real incident the root component's logs are mixed with
-        # victim timeout/retry logs — so the log stream carries realistic
-        # multi-service evidence rather than exclusively naming the root cause.
         logs = [
             f"[ERROR] {root_cause}: anomalous {rng.choice(primary)} observed",
             f"[WARN] {root_cause}: degraded, {int(severity * 100)} percent of nominal",
@@ -273,7 +220,6 @@ def generate(
                 f"[WARN] {component}: elevated {rng.choice(secondary)} from upstream dependency"
             )
 
-        # The reported service is the one closest to the edge that saw it.
         reported = downstream[0] if downstream else root_cause
 
         scenarios.append(Scenario(

@@ -126,7 +126,6 @@ def parse_response(
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, TypeError) as exc:
-        # Try to find a JSON object inside the text.
         start = raw.find("{")
         end = raw.rfind("}")
         if start != -1 and end != -1 and end > start:
@@ -144,7 +143,6 @@ def parse_response(
     if not isinstance(scores, dict):
         return JudgeVerdict(valid=False, raw=raw, error="missing or invalid `scores`")
 
-    # Keys must match exactly.
     if set(scores.keys()) != candidate_set:
         return JudgeVerdict(
             valid=False, raw=raw,
@@ -163,7 +161,6 @@ def parse_response(
     if total <= 0 or abs(total - 1.0) > 1e-3:
         return JudgeVerdict(valid=False, raw=raw, error=f"scores sum to {total}, expected 1.0")
 
-    # Normalise to exactly 1.0.
     parsed = {k: v / total for k, v in parsed.items()}
 
     abstained = bool(data.get("abstain", False))
@@ -222,7 +219,7 @@ def judge(
 
     try:
         raw = provider.complete(prompt, system=JUDGE_SYSTEM, temperature=0.0)
-    except Exception as exc:  # pragma: no cover - network
+    except Exception as exc:
         return JudgeVerdict(valid=False, raw="", error=f"provider error: {exc}")
 
     return parse_response(raw, candidates)

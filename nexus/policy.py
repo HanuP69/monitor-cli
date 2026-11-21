@@ -1,38 +1,4 @@
-"""The policy engine.
-
-ADR 0008: a consequential action requires human approval by default, and
-the executor must never run an action outside the sandbox.
-
-This module is where those rules live, and it is deliberately separate from
-both the diagnosis (which *proposes*) and the executor (which *performs*).
-Three components, one decision each:
-
-    diagnosis  ->  proposes an action from the catalogue
-    policy     ->  decides whether it may be performed, and by whom
-    executor   ->  performs it, once
-
-Nothing in the diagnosis can widen its own permissions. The policy engine
-reads the environment and the service registry; the executor asks the policy
-engine and obeys.
-
-## The scope boundary
-
-There is exactly one thing the policy engine will not do, and it is not
-negotiable: **act outside the sandbox.**
-
-The sandbox is defined by the environment name and by the container
-prefixes that belong to it. A service whose container is not in scope is
-refused, and the reason is recorded in the audit trail. Setting
-`NEXUS_ENVIRONMENT=production` does not enable more actions — it
-**removes** them, because nothing in this codebase has a production
-execution path.
-
-## Who may approve
-
-`VIEWER` may not approve anything. `OPERATOR` may approve a service action.
-`ADMIN` may additionally approve a deployment rollback, which changes what is
-running rather than restarting what is already running.
-"""
+"""Role-based policy engine for remediation approval gates."""
 
 from __future__ import annotations
 
@@ -44,15 +10,12 @@ from .config import get_settings
 
 log = logging.getLogger(__name__)
 
-# The roles that may approve a consequential action, and what each may
-# approve.
 APPROVER_ROLES = {
     "restart_sandbox_service": {"ADMIN", "OPERATOR"},
     "rollback_sandbox_deployment": {"ADMIN"},
     "collect_additional_evidence": {"ADMIN", "OPERATOR"},
 }
 
-# The role an operator must hold to *propose* an action at all.
 PROPOSER_ROLES = {"ADMIN", "OPERATOR", "VIEWER"}
 
 
@@ -114,7 +77,6 @@ def check(
 
     from .actions import CATALOGUE
 
-    # 1. The action must exist. Nothing outside the catalogue may run.
     spec = CATALOGUE.get(action_name)
     if spec is None:
         return Decision(
@@ -124,7 +86,6 @@ def check(
             detail={"action_name": action_name},
         )
 
-    # 2. The environment. Nothing runs outside the sandbox.
     if not is_sandbox_environment(cfg.environment):
         return Decision(
             allowed=False,
@@ -137,7 +98,6 @@ def check(
             detail={"environment": cfg.environment},
         )
 
-    # 3. The scope. The target container must belong to the sandbox.
     if "service" in spec.params:
         target = parameters.get("service") or service
         if not target:
@@ -157,7 +117,6 @@ def check(
                 detail={"service": target, "container": container},
             )
 
-    # 4. The parameters.
     ok, problems = spec.validate(parameters)
     if not ok:
         return Decision(
@@ -167,7 +126,6 @@ def check(
             detail={"problems": problems},
         )
 
-    # 5. The approver's role.
     requires_approval = spec.requires_approval
     if requires_approval:
         if not operator_role:
@@ -200,5 +158,3 @@ def check(
     )
 
 
-def can_propose(operator_role: str | None) -> bool:
-    return (operator_role or "VIEWER") in PROPOSER_ROLES

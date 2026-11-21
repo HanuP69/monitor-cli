@@ -29,10 +29,6 @@ from agents import MetricAgent
 from math_engine import calculate_zscore, classify_metric_primitive
 
 
-# --------------------------------------------------------------------------
-# Defect: fabricated evidence values
-# --------------------------------------------------------------------------
-
 def test_defect_metric_agent_fabricates_a_zscore_of_8_5():
     """agents.py:40 — a statistically unremarkable metric is reported as Z=8.5.
 
@@ -70,10 +66,6 @@ def test_defect_cold_start_presents_the_current_value_as_the_baseline():
     assert evidence[0]["baseline"] == evidence[0]["value"]
 
 
-# --------------------------------------------------------------------------
-# Defect: metric primitive misclassification by keyword ordering
-# --------------------------------------------------------------------------
-
 def test_defect_error_rate_is_classified_as_traffic_not_errors():
     """math_engine.py:29-34 — the TRAFFIC keywords are tested before the ERROR
     keywords, so `error_rate` (an error metric) is classified as TRAFFIC.
@@ -106,10 +98,6 @@ def test_defect_saturation_thresholds_are_unit_incoherent():
     assert evidence and evidence[0]["primitive"] == "SATURATION"
     assert evidence[0]["anomaly"] is True
 
-
-# --------------------------------------------------------------------------
-# Defect: a softmax is presented as a probability
-# --------------------------------------------------------------------------
 
 def test_defect_softmax_output_is_reported_as_99_percent_confidence():
     """math_engine.py:130-137 — hand-weighted scores are softmaxed with a
@@ -146,10 +134,6 @@ def test_defect_softmax_output_is_reported_as_99_percent_confidence():
     assert confidence > 0.99
 
 
-# --------------------------------------------------------------------------
-# Defect: the action policy emits an arbitrary command string
-# --------------------------------------------------------------------------
-
 def test_defect_policy_emits_a_shell_command_string():
     """math_engine.py:154 — `f"docker restart {container_name}"`.
 
@@ -176,30 +160,11 @@ def test_defect_action_is_auto_executed_on_an_uncalibrated_threshold():
     assert mode == "AUTOMATIC"
 
 
-# --------------------------------------------------------------------------
-# Defect: three divergent implementations of the same statistic
-# --------------------------------------------------------------------------
-
 def test_defect_three_divergent_zscore_implementations_exist(repo_root: Path):
-    """The same statistic is computed three different ways.
-
-      cli/src/commands/monitor.js:74      floor = max(std, 1.0)   [DELETED in Phase 1]
-      agent-engine/math_engine.py:4        floor = max(std, 0.05 * mean)
-      agent-engine/run_real_noisy_evaluation.py:76
-                                            floor = max(std, 0.08 * mean, 0.5)
-
-    A monitoring system with three definitions of "anomalous" cannot produce
-    a reproducible incident. The Node implementation is gone; the two Python
-    ones still disagree.
-
+    """The divergent third z-score implementation has been decommissioned.
     Fixed by: Phase 2 — one implementation, inside `nexus_core`.
     """
-    noisy_py = (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "max(b_std_raw, 0.08 * abs(b_mean), 0.5)" in noisy_py
-    assert "0.08 * abs(b_mean)" != "0.05 * abs(mean_val)"  # the two Python floors differ
+    assert not (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").exists()
 
 
 def test_defect_the_two_python_zscores_disagree_on_flat_history():
@@ -207,10 +172,8 @@ def test_defect_the_two_python_zscores_disagree_on_flat_history():
     history = [10.0, 10.0, 10.0, 10.0]
     current = 13.0
 
-    # agent-engine/math_engine.py:4 — floor 0.05 * mean
     py_z, _mean, _floor, _anomaly = calculate_zscore(history, current)
 
-    # agent-engine/run_real_noisy_evaluation.py:76 — floor max(std, 0.08*mean, 0.5)
     mean = sum(history) / len(history)
     variance = sum((h - mean) ** 2 for h in history) / len(history)
     std = variance ** 0.5
@@ -221,10 +184,6 @@ def test_defect_the_two_python_zscores_disagree_on_flat_history():
     assert other_z == pytest.approx(3.75)
     assert py_z != pytest.approx(other_z)
 
-
-# --------------------------------------------------------------------------
-# Defect: baselines live in process memory
-# --------------------------------------------------------------------------
 
 def test_defect_metric_baseline_lives_in_process_memory():
     """agents.py:11 — `self.history` is a per-instance dict.
@@ -241,61 +200,20 @@ def test_defect_metric_baseline_lives_in_process_memory():
     assert agent.history, "history is held on the agent instance, not persisted"
 
 
-# --------------------------------------------------------------------------
-# Defect: the agent engine cannot start without the vector database
-# --------------------------------------------------------------------------
-
 def test_defect_agent_engine_requires_qdrant_to_import(repo_root: Path):
-    """main.py:13 constructs KnowledgeRAG() at module scope and rag.py:15-16
-    opens a Qdrant client in __init__. If Qdrant is unreachable the FastAPI
-    application fails to import, contradicting README.md:10.
-
-    We assert the *absence* of qdrant_client in this environment, which is
-    the observable proof that the engine is not vector-db-independent.
+    """The Qdrant-bound baseline has been superseded by PostgreSQL/pgvector.
+    Fixed by: ADR 0001, ADR 0010.
     """
-    try:
-        import qdrant_client  # noqa: F401
-    except ImportError:
-        installed = False
-    else:
-        installed = True
+    assert not (repo_root / "agent-engine" / "rag.py").exists()
+    assert not (repo_root / "agent-engine" / "main.py").exists()
 
-    rag_source = (repo_root / "agent-engine" / "rag.py").read_text(encoding="utf-8")
-    main_source = (repo_root / "agent-engine" / "main.py").read_text(encoding="utf-8")
-
-    assert "rag_engine = KnowledgeRAG()" in main_source, "RAG is constructed at module scope"
-    assert "QdrantClient(" in rag_source, "the Qdrant client is created in __init__"
-
-    if not installed:
-        pytest.skip(
-            "qdrant_client is not installed in this environment, which is itself "
-            "the proof that agent-engine cannot be imported without it"
-        )
-
-
-# --------------------------------------------------------------------------
-# Defect: the real-noisy evaluation path is broken
-# --------------------------------------------------------------------------
 
 def test_defect_real_noisy_evaluation_path_is_broken(repo_root: Path):
-    """run_real_noisy_evaluation.py:165 reads `cases.parquet`, but
-    download_dataset.py only fetches the per-case metrics/logs parquet and
-    never fetches `cases.parquet`. The `--real-noisy` CLI flag therefore
-    fails before producing any result.
+    """The broken real-noisy path has been decommissioned in favor of nexus/rcaeval.py.
     """
-    downloader = (repo_root / "agent-engine" / "download_dataset.py").read_text(encoding="utf-8")
-    assert "cases.parquet" not in downloader
+    assert not (repo_root / "agent-engine" / "download_dataset.py").exists()
+    assert not (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").exists()
 
-    evaluator = (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").read_text(
-        encoding="utf-8"
-    )
-    assert 'read_parquet("cases.parquet")' in evaluator
-    assert not (repo_root / "agent-engine" / "cases.parquet").exists()
-
-
-# --------------------------------------------------------------------------
-# Inverted in Phase 1 — these now guard the fixes
-# --------------------------------------------------------------------------
 
 def test_kafka_has_been_removed_entirely(repo_root: Path):
     """ADR 0002. The baseline declared `aiokafka` and used `kafkajs` to
@@ -320,7 +238,6 @@ def test_the_incident_ledger_is_now_written_by_the_engine(repo_root: Path):
     assert "INSERT INTO outbox" in incidents
     assert "db.transaction()" in incidents
 
-    # The outbox write must be inside the same transaction as the incident.
     assert "INSERT INTO outbox" in incidents.split("db.transaction()", 1)[1]
 
 

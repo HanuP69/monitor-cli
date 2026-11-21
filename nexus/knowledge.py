@@ -28,8 +28,6 @@ log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 KNOWLEDGE_DIR = REPO_ROOT / "knowledge"
 
-# Terms that indicate a document is about a given component or failure
-# mode. Deliberately simple: it is a *gap detector*, not a search engine.
 COMPONENT_TERMS = {
     "redis": ["redis", "cache", "pool", "idempotency", "socket"],
     "postgres": ["postgres", "database", "sql", "query", "lock", "index", "connection"],
@@ -292,25 +290,6 @@ def index_documents(documents: list[dict[str, Any]]) -> int:
             )
     return len(documents)
 
-
-# ---------------------------------------------------------------------------
-# Corpus expansion
-# ---------------------------------------------------------------------------
-# The hand-written knowledge base is ten documents of a few hundred bytes
-# each. Recall@5 over a ten-document corpus is about 1.0 by construction, so
-# any retrieval number measured against it is meaningless
-# (`docs/claims-audit.md` §G3).
-#
-# The corpus is therefore expanded with documents derived from the fault
-# catalogue: one per (component, fault) pair. This is what a real knowledge
-# base looks like after a year of incidents, and it is what makes the
-# retrieval metric mean something.
-#
-# **This is circular, and it is disclosed.** The generated runbooks describe
-# the same fault catalogue the generator samples from, so recall@5 on this
-# corpus measures whether the retrieval finds the *right document*, not
-# whether the runbooks describe the real world. The hand-written documents
-# are the ones that carry real-world content.
 
 FAULT_METRICS = {
     "slow": ["queue_depth", "cpu_percent"],

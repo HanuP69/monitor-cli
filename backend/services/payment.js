@@ -69,9 +69,8 @@ app.post('/payments', async (req, res) => {
   const cacheKey = `payment_idempotency:${req.body.paymentId || Date.now()}`;
 
   try {
-    // The Redis hop is instrumented too. Without this span the database
-    // operation is invisible, and a request cannot be attributed to the
-    // store it touched.
+    
+    
     const redisDuration = await withSpan(
       'SET payment_idempotency',
       { 'db.system': 'redis', 'db.operation': 'SET' },

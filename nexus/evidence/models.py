@@ -56,6 +56,3 @@ class Collected:
     affected: list[str] = field(default_factory=list)
     round: int = 1
 
-    @property
-    def all_evidence(self) -> list[EvidenceItem]:
-        return self.symptoms + self.evidence

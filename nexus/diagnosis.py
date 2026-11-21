@@ -46,8 +46,7 @@ def _load_legacy_engine():
     if not path.exists():
         return None
 
-    import importlib.util
-    import sys
+        import sys
 
     spec = importlib.util.spec_from_file_location("nexus_legacy_math_engine", path)
     if spec is None or spec.loader is None:
@@ -58,10 +57,6 @@ def _load_legacy_engine():
     spec.loader.exec_module(module)
     _legacy = module
     return _legacy
-
-
-def legacy_available() -> bool:
-    return _load_legacy_engine() is not None
 
 
 def topology_from_config(config_path: Path | None = None) -> tuple[dict[str, list[str]], list[str]]:

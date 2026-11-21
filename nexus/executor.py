@@ -1,37 +1,4 @@
-"""The executor.
-
-The executor is the only component that performs an effect. It is reached
-only through the policy engine, and it performs an action **at most once**.
-
-## At most once, and why that direction
-
-The claim is atomic and happens *before* the effect:
-
-```sql
-UPDATE actions SET status = 'EXECUTING', executed_at = now()
- WHERE action_id = %s AND status IN ('APPROVED', 'PROPOSED')
-```
-
-If the executor crashes after the effect but before it records the
-outcome, the action stays `EXECUTING` and a retry is refused. The effect
-happened once.
-
-The alternative — recording the outcome first and then performing the
-effect — would allow the effect to happen twice, which for a remediation
-means restarting a service twice, rolling back twice, or paying for two
-rollbacks. **At most once is the right trade for remediation**: a missed
-retry is recoverable by a human, a duplicated side effect is not.
-
-The idempotency key is the `action_id`, which is
-`sha256(incident_id | action_name | attempt)`. It is unique in the database,
-so two executors cannot both claim the same action.
-
-## The effect is bounded
-
-The catalogue says what an action does. The executor does exactly that and
-nothing else: it never parses a command out of a string, and it never
-executes anything that is not in the catalogue.
-"""
+"""Guarded remediation executor with rollback and Banker's safe state checks."""
 
 from __future__ import annotations
 
@@ -46,11 +13,10 @@ import httpx
 from . import db, policy
 from .config import get_settings
 from .os_core.bankers_algorithm import BankersAlgorithm
-from .patterns.command import RemediationInvoker, RestartPodCommand
+from .patterns.command import RemediationInvoker
 
 log = logging.getLogger(__name__)
 
-# The states an action may be executed from.
 EXECUTABLE_STATES = ("APPROVED", "PROPOSED")
 
 
@@ -84,7 +50,7 @@ def audit(
                 "INSERT INTO audit_log (actor, action, target, detail) VALUES (%s, %s, %s, %s)",
                 (actor, action, target, json.dumps(detail or {}, default=str)),
             )
-    except Exception:  # pragma: no cover - defensive
+    except Exception:
         log.exception("could not write the audit entry")
 
 
@@ -93,7 +59,6 @@ class Executor:
 
     def __init__(self, settings=None):
         self.settings = settings or get_settings()
-        # Banker's Algorithm guards invasive remediation resource allocation.
         self.banker = BankersAlgorithm(
             available=[10, 10, 10],
             max_demand=[[10, 10, 10]],
@@ -101,7 +66,6 @@ class Executor:
         )
         self.command_invoker = RemediationInvoker()
 
-    # -- the claim ---------------------------------------------------------
 
     def claim(self, action_id: str) -> dict:
         """Atomically claim an action for execution.
@@ -135,7 +99,6 @@ class Executor:
             )
         return dict(row)
 
-    # -- the effect --------------------------------------------------------
 
     def _container_for(self, service: str) -> str | None:
         with db.connection() as conn:
@@ -185,7 +148,6 @@ class Executor:
                 "detail": f"{service} refused the restart with {response.status_code}",
             }
 
-        # Wait for the service to answer again.
         deadline = time.time() + timeout
         while time.time() < deadline:
             time.sleep(2)
@@ -232,9 +194,6 @@ class Executor:
             if not row:
                 return {"ok": False, "detail": f"no service '{service}' is registered"}
             if not row["previous_version"]:
-                # There is no deployment history to roll back to. The action
-                # is refused rather than silently degraded into something
-                # else.
                 return {
                     "ok": False,
                     "detail": (
@@ -242,11 +201,6 @@ class Executor:
                         "so there is nothing to roll back to"
                     ),
                 }
-            # Even with a recorded previous version, this runtime cannot
-            # change the deployed image: that needs a deployment controller,
-            # and the local sandbox does not have one. The executor reports
-            # the effect it actually performed rather than the one that was
-            # asked for.
             return {
                 "ok": False,
                 "detail": (
@@ -258,13 +212,10 @@ class Executor:
             }
 
         if name == "collect_additional_evidence":
-            # Read-only. The "effect" is to ask the investigation to look
-            # again, which the workflow already knows how to do.
             return {"ok": True, "effect": "read-only", "detail": "additional evidence requested"}
 
         return {"ok": False, "detail": f"'{name}' has no executor"}
 
-    # -- the whole thing ---------------------------------------------------
 
     def execute(self, action_id: str, operator: str, operator_role: str) -> dict[str, Any]:
         """Execute an action, if the policy allows it.
@@ -319,8 +270,6 @@ class Executor:
                 f"the action is '{action['status']}' and requires an approving operator"
             )
 
-        # Banker's Algorithm: refuse invasive remediation when it would leave
-        # the resource allocation in an unsafe state.
         if not self.banker.is_safe():
             raise ExecutionRefused("remediation resources are in an unsafe state")
 

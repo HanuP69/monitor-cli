@@ -1,16 +1,4 @@
-"""The only module in NEXUS that talks to Redis.
-
-Redis holds two things: **sessions** (transient operator identity) and
-**job delivery** (Redis Streams, ADR 0002). It holds no durable business
-state — everything in here is reconstructible from PostgreSQL, which is why a
-Redis flush loses operator sessions but no incidents.
-
-The session implementation deliberately reproduces the baseline semantics
-exactly (`backend/gateway/redis.js`): a 32-byte random id, a JSON payload,
-a 24-hour TTL, and a sliding expiry that is refreshed on every read. The
-port must not change this, or existing credentials and sessions would break
-for no benefit (ADR 0010).
-"""
+"""Redis interface for session management and job stream delivery."""
 
 from __future__ import annotations
 
@@ -34,10 +22,6 @@ _client: redis.Redis | None = None
 _client_lock = threading.Lock()
 
 
-# ---------------------------------------------------------------------------
-# Client lifecycle
-# ---------------------------------------------------------------------------
-
 def get_client(settings: Settings | None = None) -> redis.Redis:
     """Return the process-wide Redis client, creating it on first use."""
     global _client
@@ -57,16 +41,6 @@ def get_client(settings: Settings | None = None) -> redis.Redis:
     return _client
 
 
-def close_client() -> None:
-    global _client
-    with _client_lock:
-        if _client is not None:
-            try:
-                _client.close()
-            finally:
-                _client = None
-
-
 def health() -> dict:
     try:
         get_client().ping()
@@ -74,10 +48,6 @@ def health() -> dict:
     except redis.RedisError as exc:
         return {"state": "DOWN", "error": str(exc)}
 
-
-# ---------------------------------------------------------------------------
-# Sessions
-# ---------------------------------------------------------------------------
 
 def _json_safe(value: Any) -> Any:
     """Coerce a database value into something `json.dumps` accepts."""
@@ -131,10 +101,6 @@ def destroy_session(session_id: str | None, settings: Settings | None = None) ->
         return 0
     return int(get_client(settings).delete(f"{SESSION_PREFIX}{session_id}"))
 
-
-# ---------------------------------------------------------------------------
-# Streams
-# ---------------------------------------------------------------------------
 
 def ensure_group(stream: str, group: str, settings: Settings | None = None) -> bool:
     """Create the consumer group if it does not exist.
@@ -206,11 +172,6 @@ def claim_stale(stream: str, group: str, consumer: str, min_idle_ms: int,
     result = get_client(settings).xautoclaim(
         stream, group, consumer, min_idle_ms, start_id, count=count
     )
-    # redis-py returns [next_start_id, [(id, fields)], [deleted_ids]].
-    # The container type varies between versions — it is a tuple in some and
-    # a list in others — so the shape is checked by content rather than by
-    # type. Getting this wrong unpacks the whole three-element result as if
-    # it were a list of message pairs, which fails at the first message.
     entries = result
     if isinstance(result, (list, tuple)) and len(result) >= 2 \
             and isinstance(result[1], (list, tuple)):
@@ -243,21 +204,8 @@ def dead_letter(dlq_stream: str, fields: dict[str, str], settings: Settings | No
     return publish(dlq_stream, fields, settings)
 
 
-# ---------------------------------------------------------------------------
-# Leases
-# ---------------------------------------------------------------------------
-# Leases live in PostgreSQL, not Redis, because a lease that must survive a
-# Redis flush is not a lease. See ADR 0005.
-
-
 def worker_identity() -> str:
     """A stable identity for this worker process."""
     return f"{os.uname().nodename if hasattr(os, 'uname') else 'host'}:{os.getpid()}"
 
 
-def iter_messages(stream: str, group: str, consumer: str,
-                  settings: Settings | None = None) -> Iterator[tuple[str, dict]]:
-    """Blocking iterator over new messages. Convenience for the worker loop."""
-    while True:
-        for message in read_new(stream, group, consumer, settings=settings):
-            yield message

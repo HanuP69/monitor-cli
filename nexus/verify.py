@@ -1,38 +1,4 @@
-"""Independent verification.
-
-**An incident is not resolved because an action ran. It is resolved because
-the system measurably got better.**
-
-This is the distinction the baseline never had. The baseline's workflow
-marked things resolved as a side effect of dispatching mitigation, so
-"resolved" meant "we tried something". Here the incident moves to `RESOLVED`
-only when an independent check observes that the breaching metrics have
-returned to their baselines.
-
-## Independence
-
-The verifier reads the affected service **directly** — its `/health` and
-`/metrics` endpoints — and does not consult the diagnosis, the evidence
-table, or the symptom records the investigation used. If the signal that
-raised the incident was wrong, or the detector was wrong, the verifier
-would still see the real state of the service.
-
-That is the point: the verification is a second opinion from a different
-source, not a restatement of the first.
-
-## Outcomes
-
-| outcome | meaning |
-| --- | --- |
-| `recovered` | the component is reachable and every breaching metric is back within tolerance of its baseline |
-| `not_recovered` | the component is reachable and at least one breaching metric is still out of tolerance |
-| `indeterminate` | the component could not be reached, so nothing can be concluded |
-
-`indeterminate` is deliberately not `not_recovered`. Refusing to conclude
-is different from concluding "no", and conflating them would resolve
-incidents whose components are merely unreachable — which is the opposite of
-what an operator needs.
-"""
+"""Post-remediation verification and metric stabilization checks."""
 
 from __future__ import annotations
 
@@ -48,10 +14,8 @@ from .config import get_settings
 
 log = logging.getLogger(__name__)
 
-# How far a metric may sit above its baseline and still count as recovered.
 DEFAULT_TOLERANCE = 0.25
 
-# How long to wait for a component to come back after a restart.
 DEFAULT_WAIT_SECONDS = 45
 
 
@@ -94,10 +58,6 @@ class Verification:
             "checks": [c.as_dict() for c in self.checks],
         }
 
-
-# ---------------------------------------------------------------------------
-# Reading the service directly
-# ---------------------------------------------------------------------------
 
 def _service_endpoint(service: str) -> dict[str, Any] | None:
     with db.connection() as conn:
@@ -184,10 +144,6 @@ def _symptoms_for(incident_id: str) -> list[dict[str, Any]]:
     return symptoms
 
 
-# ---------------------------------------------------------------------------
-# The verification
-# ---------------------------------------------------------------------------
-
 def verify_incident(
     incident_id: str,
     tolerance: float = DEFAULT_TOLERANCE,
@@ -215,16 +171,11 @@ def verify_incident(
     symptoms = _symptoms_for(incident_id)
     checks: list[Check] = []
 
-    # Which components do we need to look at? The one that reported the
-    # incident, plus any component a symptom was attributed to.
     components = {incident["service"]}
     for symptom in symptoms:
         if symptom.get("component"):
             components.add(symptom["component"])
 
-    # A component with no metrics endpoint cannot be observed. That is not
-    # the same as it being down, so it is excluded from the decision
-    # rather than counted as a failure.
     observable = {c for c in components if _is_observable(c)}
     unobservable = sorted(components - observable)
 
@@ -303,7 +254,6 @@ def verify_incident(
         observed = metrics_by_component.get(component, {}).get(metric)
 
         if component not in observable:
-            # Cannot be checked, so it does not decide the outcome.
             continue
 
         if baseline is None or observed is None:
