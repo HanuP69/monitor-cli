@@ -15,26 +15,13 @@ then the record of exactly what changed.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
+import math_engine as legacy
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-AGENT_ENGINE = REPO_ROOT / "agent-engine"
-
-if str(AGENT_ENGINE) not in sys.path:
-    sys.path.insert(0, str(AGENT_ENGINE))
-
-from nexus_core.diagnosis import (  # noqa: E402
+from nexus_core.diagnosis import (
     classify_metric_primitive,
     get_downstream_descendants,
     infer_root_cause_topological,
-)
-
-legacy = pytest.importorskip(
-    "math_engine",
-    reason="the legacy engine is not present; this is expected once Phase 5 removes it",
 )
 
 TOPOLOGY = {

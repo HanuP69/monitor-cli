@@ -33,7 +33,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 AGENT_ENGINE = REPO_ROOT / "agent-engine"
 DATASETS = REPO_ROOT / "datasets"
 
-sys.path.insert(0, str(AGENT_ENGINE))
+if str(AGENT_ENGINE) not in sys.path:
+    sys.path.insert(0, str(AGENT_ENGINE))
 
 CLAIMED_ACCURACY = 1.0
 CLAIMED_PER_CLASS = {"redis", "mongodb", "payment-service", "traffic", "memory_leak"}
@@ -119,7 +120,7 @@ def main() -> int:
     print("   1. The candidate set is derived from the *anomaly targets*. The")
     print("      dataset symptoms carry no `service` field, so every target falls")
     print("      back to the incident's service name. The engine therefore")
-    print("      predicts service names, never the labels:")
+    print("      predicts service names, only some of which are labels:")
     print(f"        predicted: {sorted(all_predictions)}")
     print(f"        labels   : {sorted(CLAIMED_PER_CLASS)}")
     print(f"        predicted values that are also labels: {sorted(label_like) or 'none'}")

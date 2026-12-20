@@ -33,14 +33,6 @@ def extract_session_id(request: Request) -> str | None:
     return None
 
 
-def current_session(request: Request) -> dict[str, Any] | None:
-    """Resolve the session, refreshing its sliding TTL."""
-    session_id = extract_session_id(request)
-    if not session_id:
-        return None
-    return bus.get_session(session_id)
-
-
 def require_auth(request: Request) -> dict[str, Any]:
     """FastAPI dependency enforcing a valid operator session.
 

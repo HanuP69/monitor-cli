@@ -1,57 +1,25 @@
-# NEXUS: Autonomous Incident Intelligence & SRE Triage CLI
+# NEXUS incident triage and root-cause analysis
 
-> ## ⚠️ Status: Phase 8 complete
->
-> The baseline this repository inherited was frozen at commit `2f4e871` and
-> audited before any architectural change. **Several of its claims were
-> false, and they have been removed rather than restated.** The full audit
-> is [`docs/claims-audit.md`](docs/claims-audit.md), and it is executable.
->
-> | Original claim | Reality |
-> | --- | --- |
-> | "OVERALL ACCURACY: 100.0%" | **Removed — and unreproducible.** Replaying the baseline's own evaluation path scores **8/250 = 3.2 %**, not 250/250. The predictions it emits are service names (`micross-pay`, `cartservice`), never the labels. Reproduce with `python scripts/audit/reproduce_baseline_claim.py`. |
-> | "GAIA" / "RCAEval" benchmark suites | **Removed.** Those JSON files are synthetic lookalikes, not the published benchmarks. Their provenance is now recorded in `datasets/MANIFEST.json`. |
-> | "MEAN TIME TO DIAGNOSE: 21 ms" | **Removed.** It measured a loopback HTTP round trip, not diagnosis. |
-> | "100-scenario automated chaos benchmark" | **Removed.** No fault injection existed. `nexus inject` was documented but never registered. |
-> | "Ingests telemetry via Redpanda (Kafka)" | **Removed.** Kafka was write-only — nothing consumed it. Redpanda and `kafkajs` are deleted (ADR 0002). |
-> | "If the vector database has an outage, the system still diagnoses" | **Removed.** `agent-engine/rag.py` opens a Qdrant client in `__init__`, so the app could not start without it. |
->
-> **Also removed in Phase 1:** MongoDB and the Node.js gateway (superseded by
-> PostgreSQL + FastAPI, ADR 0001/0010) and the Node.js CLI (superseded by
-> Typer). The Node microservices survive as *workload fixtures*, not as
-> product infrastructure.
->
-> **Current build:** [`docs/plan.md`](docs/plan.md) ·
-> **Decisions:** [`docs/adr/`](docs/adr/) ·
-> **CLI contract:** [`docs/cli-contract.md`](docs/cli-contract.md)
+NEXUS collects service telemetry and ranks likely root causes using a Bayesian
+model and the service dependency graph. PostgreSQL holds the incident ledger,
+the transactional outbox and LangGraph checkpoints. Redis Streams delivers jobs.
 
-NEXUS is an incident intelligence and SRE triage system. It ingests telemetry
-across distributed microservices, correlates statistical anomalies, grounds
-diagnoses in historical runbooks, and fuses evidence into a ranked,
-*calibrated* set of root-cause hypotheses — then executes only allowlisted,
-approved, independently verified remediation.
+## Decision boundary
 
-## Core Architectural Principle
-LLM != Decision Maker. 
-Math + Evidence + Topology = Decision. 
-LLM = Natural Language Explanation Interface.
+The Bayesian engine owns the ranking, confidence and abstention. A close call
+gets a wider telemetry window for operator review. Failed diagnoses and missing
+runbooks stop before any action proposal. The action catalogue, approval checks
+and sandbox policy enforce what an operator can execute.
 
-If the LLM or vector database experiences an outage, the system still detects, still diagnoses, and still dispatches mitigation. Only human-readable prose summaries degrade.
+The worker always records a factual explanation. To append an optional model
+summary, install the matching Python SDK in the worker environment and set
+`NEXUS_LLM_PROVIDER` to `openai`, `anthropic` or `ollama`. Only the selected
+cause, confidence and margin enter the prompt. Text is added after the proposal
+step and cannot change the decision. Leaving the variable unset disables model
+calls. The old judge and fusion settings have no effect.
 
-> **This principle was not actually implemented in the baseline, and the
-> discrepancy is instructive.** `agent-engine/main.py:13` constructs
-> `KnowledgeRAG()` at module scope, and `agent-engine/rag.py:15-16` opens a
-> Qdrant client inside `__init__` — so with Qdrant unreachable the FastAPI
-> application failed to import and never started at all. The principle was
-> right; the wiring contradicted it.
->
-> It is now true by construction. The rebuilt API (`nexus/api/app.py`) does
-> not import the vector store at module scope at all, and the retrieval layer
-> is required to degrade rather than fail. The legacy `agent-engine/` package
-> is retained only as the transitional diagnosis adapter and is removed in
-> Phase 5.
-
----
+See the [architecture decisions](docs/adr/), [claims audit](docs/claims-audit.md)
+and [benchmark report](docs/benchmark-report.md).
 
 ## System Topology
 
@@ -60,9 +28,9 @@ If the LLM or vector database experiences an outage, the system still detects, s
 |                        OPERATOR  (Typer CLI)                              |
 |                                                                          |
 |   nexus up / down                    nexus incidents list|show <id>      |
-|   nexus auth login                   nexus diagnosis explain <id>         |
-|   nexus monitor start                 nexus chaos inject <scenario>       |
-|   nexus evaluate --dataset <path>     nexus benchmark reliability         |
+|   nexus auth login                   nexus incidents triage <id>          |
+|   nexus monitor start                 nexus chaos test --scenario ID       |
+|   nexus evaluate --dataset <path>     nexus chaos test --suite reliability |
 +------------------------------------+-------------------------------------+
                                      | HTTP + session token
                                      v
@@ -78,7 +46,7 @@ If the LLM or vector database experiences an outage, the system still detects, s
                       v                                v
           +--------------------+            +--------------------+
           |    PostgreSQL      |            |       Redis        |
-          |  + pgvector        |            |  sessions           |
+          |  full-text search  |            |  sessions           |
           |                    |            |  Streams (jobs)     |
           | SOURCE OF TRUTH    |            |  DELIVERY ONLY      |
           | incidents          |            +--------------------+
@@ -127,33 +95,18 @@ pip install -e .
 nexus up
 ```
 
-`nexus up` starts PostgreSQL (with pgvector) and Redis via Docker Compose,
-waits for both to become healthy, and applies the schema. On a clean machine
-no configuration is needed; if a port is already taken, put
-`NEXUS_POSTGRES_PORT` / `NEXUS_REDIS_PORT` in a `.env` file.
+`nexus up` starts the stack via Docker Compose, applies migrations, seeds
+the service registry and indexes the local runbooks. The included PostgreSQL
+image supports older volumes with pgvector. New schemas use native full-text
+search and require no vector extension.
 
-### 2. Start the API
-
-```bash
-nexus api
-```
-
-Or in the background:
-
-```bash
-uvicorn nexus.api.app:app --host 127.0.0.1 --port 8000
-```
-
-`nexus up` also starts the API and the workload fixtures (NGINX and the
-three services), so there is nothing else to launch.
-
-### 3. Authenticate
+### 2. Authenticate
 
 ```bash
 nexus auth register admin@nexus.io admin123 "Lead SRE" --role ADMIN
 ```
 
-### 4. Generate a traced request
+### 3. Generate a traced request
 
 ```bash
 nexus stress --url http://localhost:8080/orders --requests 20 --concurrency 4
@@ -162,7 +115,7 @@ nexus stress --url http://localhost:8080/orders --requests 20 --concurrency 4
 Every request carries its own W3C `traceparent`, so each one is a separate
 trace that the whole chain joins.
 
-### 5. Inspect
+### 4. Inspect
 
 ```bash
 nexus status                          # health + topological service mesh
@@ -174,42 +127,18 @@ nexus evaluate --dataset datasets/benchmark_real_traces.json
 nexus evaluate --dataset synthetic --count 600 --seed 11   # the generated benchmark
 ```
 
-The synthetic benchmark runs four engines over the same held-out
-scenarios and reports the full metric suite, the leakage checks, the
-sensitivity analysis, log ablation, and retrieval ablation:
+The synthetic benchmark compares four engines, checks for label leakage,
+renames components and measures calibration. Its generator shares assumptions
+with the Bayesian engine. Use the separate RCAEval adapter for external data.
 
-```
-$ nexus evaluate --dataset synthetic --count 600 --seed 11
-  PER-ENGINE RESULTS
-    ENGINE                      TOP-1    TOP-3  MACRO F1    BRIER      ECE  ABSTAIN
-    legacy_softmax             97.0%    99.3%     96.8%    0.044    0.014     0.0%
-    rule_based                 90.7%    96.7%     89.5%    0.475    0.453     0.0%
-    rule_based_multi_hop       88.0%    97.7%     86.0%    0.257    0.176     0.0%
-    bayesian_topological      100.0%   100.0%    100.0%    0.000    0.000     0.0%
-
-  LOG ABLATION (isolating log keyword matching from topology reasoning):
-    ENGINE                   WITH LOGS   NO LOGS   DELTA
-    legacy_softmax              97.0%     91.3%   +5.7%
-    rule_based                  90.7%     90.7%   +0.0%
-    rule_based_multi_hop        88.0%     88.0%   +0.0%
-    bayesian_topological       100.0%    100.0%   +0.0%
-
-  LABEL LEAKAGE
-    metric names:    a memorising lookup over the metric-name signature
-                     scores 32.6% on the held-out half
-    renaming:        with every component renamed to an opaque identifier,
-                     the engine still identifies 300/300 causes (100.0%)
+```bash
+pip install -e ".[rcaeval]"
+nexus evaluate --dataset rcaeval --json
 ```
 
-> [!NOTE]
-> **Fairness & Modelling Assumptions:** The synthetic generator models degradation
-> decaying along dependency edges, which aligns with the Bayesian engine's causal
-> likelihood formulation. On real-world datasets ([RCAEval](docs/datasets.md)),
-> where asynchronous retries and network packet loss violate simple tree degradation,
-> top-1 accuracy drops to **84.3%**. That 15.7 pp gap is the true measure of real-world complexity.
-
-The full numbers, and what they do and do not show, are in
-[`docs/plan.md`](docs/plan.md) Phase 5.
+On a cached RE2-OB run, 83 of 90 cases had usable evidence. The engine
+identified the cause first in 71 cases (85.5%) and in the top three in 74
+(89.2%). See [dataset details and exclusions](docs/datasets.md).
 
 The event path runs on its own: the **relay** moves committed events from
 the outbox into Redis Streams, and the **worker** claims a job,
@@ -220,10 +149,11 @@ nexus relay start                     # the outbox -> stream relay
 nexus worker start --name worker-2   # another worker
 ```
 
-### Prove the reliability spine
+### Test recovery in a disposable local stack
 
-These are **demonstrations, not assertions**: each scenario injects a
-failure and then measures what the system did about it.
+The six scenarios stop services or interrupt workers. Use an idle sandbox.
+Worker crash and duplicate delivery tests refuse to clear an existing backlog.
+Add `--json` for machine-readable checks. A failed check returns exit code 1.
 
 ```bash
 nexus chaos list                              # the scenario catalogue
@@ -247,61 +177,26 @@ nexus actions verify <action-id>
 nexus incidents verify <incident-id>
 ```
 
-```
-$ nexus chaos test --suite reliability
-  worker-crash-after-read            PASSED
-  worker-crash-after-persist         PASSED
-  duplicate-event-delivery           PASSED
-  stale-worker-overwrite             PASSED
-  redis-outage-during-investigation  PASSED
-  postgres-outage-during-write       PASSED
-```
-
-Every read command accepts `--json`.
+For a guided local demo, run `.\demo.ps1` or `bash demo.sh`. The demo
+preserves volumes, generates traffic and follows the incident from the
+worker crash through diagnosis. Review each proposed sandbox action.
+Press Enter to skip execution. The final step compares four engines on
+synthetic data.
 
 ---
 
-## Experimental Benchmark Results
+## Inherited benchmark claim
 
-> **This section has been withdrawn.** The numbers below were produced by a
-> harness that could not distinguish a diagnosis engine from a lookup table.
->
-> The original claim was "OVERALL ACCURACY: 100.0%" across five synthetic
-> failure classes. The audit established that:
->
-> 1. The confusion matrix (`cli/src/commands/benchmark.js:78-84`) was
->    hardcoded to exactly those five classes, so precision could not fall
->    below 100% by construction.
-> 2. The label is recoverable from the input. Across the 250 benchmark
->    records there are 36 distinct metric-name sets, and **none of them is
->    associated with more than one label**. A model that learns only the
->    mapping `metric-name-set → label` and never inspects a value, a
->    baseline, a z-score or a log line achieves **50/50 on the held-out
->    half** of both `benchmark_gaia.json` and `benchmark_rcaeval.json`.
-> 3. `benchmark.js` printed the dataset name from the *flag*, not from the
->    file it loaded, so the output claimed "GAIA Benchmark Suite" for a file
->    that contains no GAIA data.
->
-> This is reproducible and asserted in the test suite:
->
-> ```bash
-> pytest tests/test_datasets.py -v
-> ```
->
-> The replacement benchmark — a rule-based baseline against the
-> topology-aware probabilistic engine, on a held-out split of a synthetic
-> generator whose labels are **not** recoverable from the input, with Brier
-> score, calibration error and abstention rate — is specified in
-> [`docs/plan.md`](docs/plan.md) Phase 5 and Phase 7, and its numbers will
-> be published with an explicit provenance label.
-
----
+**This section has been withdrawn** from the original results. The old
+100% claim reproduced at **8/250 (3.2%)**. Its JSON fixtures have recoverable
+labels and are separate from RCAEval. The four Python files in `agent-engine/`
+are frozen inputs for the audit and parity tests. The worker uses `nexus_core`.
 
 ## Tests
 
 ```bash
-pip install -e ".[dev]"
-python -m pytest              # 308 tests, ~30 seconds
+pip install -e ".[dev,agent,rcaeval]"
+python -m pytest
 python -m pytest -v           # verbose
 ```
 
@@ -331,10 +226,8 @@ tests skip themselves, loudly, when the stack is not running.
 | `tests/test_reliability.py` | The recovery mechanisms: `XAUTOCLAIM` reclaiming a dead consumer's job, the idempotency marker, and the fencing token |
 | `tests/test_math_engine.py` | The probabilistic engine: the causal direction, the magnitude model, abstention, the leakage check, and invariance to renaming the components |
 | `tests/test_remediation.py` | The safety boundary: a finite catalogue, the sandbox scope, role-based approval, at-most-once execution, and an append-only audit trail |
-| `tests/test_fault_catalogue.py` | The fault catalogue: its shape, its coverage, and that every scenario can be asserted |
+| `tests/test_chaos_cli.py` | Scenario selection, structured output, backlog protection and recovery checks |
 | `tests/test_chaos_scenarios.py` | The chaos scenarios as tests (opt-in: `NEXUS_CHAOS_TESTS=1`) |
-
-A failing `pytest` run blocks a commit.
 
 ### Reproducing the audit
 
@@ -342,5 +235,4 @@ A failing `pytest` run blocks a commit.
 python scripts/audit/reproduce_baseline_claim.py
 ```
 
-This replays the baseline's own evaluation path and prints the accuracy it
-actually produces, next to the number the README claimed.
+The audit exits with status 1 when the baseline fails to reproduce the original claim.

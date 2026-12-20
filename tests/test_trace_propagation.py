@@ -20,7 +20,6 @@ What it asserts, in order of importance:
 from __future__ import annotations
 
 import time
-import uuid
 
 import pytest
 

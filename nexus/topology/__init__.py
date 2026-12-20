@@ -28,7 +28,6 @@ from .provider import (
     StaticTopology,
     TopologyProvider,
     YAMLTopology,
-    get_default_topology_provider,
 )
 
 __all__ = [
@@ -38,7 +37,6 @@ __all__ = [
     "RegistryTopology",
     "OTelTopology",
     "YAMLTopology",
-    "get_default_topology_provider",
     "load_config",
     "config_to_topology",
     "topology_from_config",

@@ -112,10 +112,6 @@ def get(name: str) -> ActionSpec | None:
     return CATALOGUE.get(name)
 
 
-def is_allowed(name: str) -> bool:
-    return name in ALLOWED_ACTIONS
-
-
 def validate(name: str, parameters: dict[str, Any]) -> tuple[bool, list[str]]:
     """Validate a proposed action and its parameters."""
     spec = CATALOGUE.get(name)

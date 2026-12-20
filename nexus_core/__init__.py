@@ -1,8 +1,6 @@
 """nexus_core — the pure part of NEXUS.
 
-This package holds everything that must be evaluable without
-infrastructure: the statistical machinery the detector uses, the time-series
-representation, and — from Phase 5 — the diagnosis engine itself.
+This package contains the detector statistics, diagnosis engines and calibration tools.
 
 **The constraint is structural, not aspirational.** This package may import
 only from the Python standard library, numpy and scipy. It must not import
@@ -16,9 +14,7 @@ Why it matters:
   seconds, with no Docker.
 * The engine must be reproducible: the same evidence must always yield the
   same posterior.
-* The engine must be inspectable: `nexus diagnosis explain` re-derives the
-  result locally and shows the reasoning, so the operator is not looking at
-  a stored number from an opaque process.
+* Each diagnosis records how evidence contributed to its ranking.
 * The statistics must have **one** implementation. The baseline had three
   divergent z-scores, which is how a monitoring system ends up unable to
   reproduce its own incidents.
@@ -28,11 +24,12 @@ Why it matters:
 | Module | Purpose |
 | --- | --- |
 | `stats` | Robust baselines (median + MAD), EWMA, change-point detection, the canonical z-score |
-| `series` | Bucketed metric series — the durable representation of a metric history |
 | `anomaly` | Combining the statistics into a single verdict |
-| `diagnosis` | Evidence to a ranked hypothesis. *Becomes a calibrated posterior in Phase 5* (ADR 0006) |
+| `engine` | Bayesian diagnosis with topology and abstention |
+| `diagnosis` | Legacy comparison engine |
+
 """
 
-__all__ = ["__version__", "stats", "series", "anomaly"]
+__all__ = ["__version__", "stats", "anomaly", "engine", "diagnosis"]
 
 __version__ = "0.2.0"

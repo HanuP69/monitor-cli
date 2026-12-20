@@ -43,7 +43,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import socket
 import time
 from typing import Any
 
@@ -54,13 +53,6 @@ log = logging.getLogger(__name__)
 
 # How many times a message may be delivered before it is dead-lettered.
 MAX_DELIVERIES = 5
-
-# How long an investigation may hold the lease.
-LEASE_SECONDS = 60
-
-
-def _worker_identity() -> str:
-    return f"{socket.gethostname()}:{getattr(__import__('os'), 'getpid', lambda: 0)()}"
 
 
 class LeaseLost(RuntimeError):
@@ -109,7 +101,7 @@ class InvestigationWorker:
                AND (lease_expires_at IS NULL OR lease_expires_at < now())
             RETURNING lease_epoch
             """,
-            (self.name, str(LEASE_SECONDS), incident_id),
+            (self.name, str(self.settings.lease_seconds), incident_id),
         )
         return int(row["lease_epoch"]) if row else None
 
@@ -220,6 +212,7 @@ class InvestigationWorker:
     def persist(self, incident_id: str, event_id: str, epoch: int, result: dict[str, Any]) -> bool:
         """Write the investigation result. Returns False if the lease was lost."""
         outcome = result.get("outcome")
+        explanation = self._explanation(result)
         abstained = bool(result.get("abstained")) or outcome in {
             "knowledge_gap", "failed", "ambiguous"
         }
@@ -276,7 +269,7 @@ class InvestigationWorker:
                 (
                     incident_id,
                     "0.2.0",
-                    "topology_weighted_evidence",
+                    "bayesian_topological",
                     result.get("root_cause"),
                     abstained,
                     result.get("abstain_reason"),
@@ -285,7 +278,7 @@ class InvestigationWorker:
                     json.dumps(sorted((result.get("candidates") or {}).keys())),
                     json.dumps(result.get("priors") or {}),
                     json.dumps(result.get("candidates") or {}),
-                    self._explanation(result),
+                    explanation,
                 ),
             )
 
@@ -318,7 +311,7 @@ class InvestigationWorker:
             db.execute(
                 conn,
                 "INSERT INTO incident_timeline (incident_id, event, detail) VALUES (%s, %s, %s)",
-                (incident_id, f"INVESTIGATION_{outcome.upper()}", self._explanation(result)),
+                (incident_id, f"INVESTIGATION_{outcome.upper()}", explanation),
             )
 
         return True
@@ -370,13 +363,12 @@ class InvestigationWorker:
         means the proposal is auditable, and it is what the workflow's
         "needs a human" branch produces.
         """
-        import hashlib
+        from .executor import action_id_for
 
         action_name = proposal.get("action_name")
         if not action_name:
             return
 
-        attempt = 1
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT count(*) AS n FROM actions WHERE incident_id = %s AND action_name = %s",
@@ -384,9 +376,7 @@ class InvestigationWorker:
             )
             attempt = int(cur.fetchone()["n"]) + 1
 
-        action_id = hashlib.sha256(
-            f"{incident_id}|{action_name}|{attempt}".encode()
-        ).hexdigest()
+        action_id = action_id_for(incident_id, action_name, attempt)
 
         db.execute(
             conn,

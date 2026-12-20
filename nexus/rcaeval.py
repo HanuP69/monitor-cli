@@ -16,7 +16,6 @@ only to score the result.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 
 OB_TOPOLOGY = {
@@ -86,7 +85,7 @@ def _service_prefix(col, services):
     return None
 
 
-def parse_case(case_dir, case_row, topology):
+def parse_case(case_dir, topology):
     import pandas as pd
 
     metrics_path = case_dir / "metrics.parquet"
@@ -174,68 +173,45 @@ def parse_case(case_dir, case_row, topology):
     if not symptoms and not logs:
         return None
 
+    # RCAEval has no reporting service. Use an observed component as the
+    # fallback for unattributed logs, never the ground-truth service.
     return {
-        "case": case_row["case"],
-        "service": case_row["root_cause_service"],
-        "truth_service": case_row["root_cause_service"],
-        "truth_fault": case_row["fault"],
+        "service": symptoms[0]["service"] if symptoms else "unknown",
         "symptoms": symptoms,
         "logs": logs,
         "topology": topology,
-        "inject_time": inject_t,
-        "n_metrics": len(m_df.columns) - 1,
-        "n_significant": len(symptoms),
-        "has_logs": bool(logs),
     }
 
 
-def download_suite(suite="RE2", system="ob", cache_dir=None):
+def download_suite(suite, system, cache_dir):
     from huggingface_hub import snapshot_download
-
-    if cache_dir is None:
-        cache_dir = Path.home() / ".cache" / "nexus" / "rcaeval"
-    cache_dir = Path(cache_dir)
-    cache_dir.mkdir(parents=True, exist_ok=True)
 
     prefix = suite.lower() + system + "_"
     snapshot_download(
         repo_id="phamquiluan/RCAEval",
         repo_type="dataset",
-        allow_patterns=[prefix + "*/metrics.parquet",
-                       prefix + "*/inject_time.txt"],
-        local_dir=str(cache_dir),
-    )
-    snapshot_download(
-        repo_id="phamquiluan/RCAEval",
-        repo_type="dataset",
-        allow_patterns=["cases.parquet"],
+        allow_patterns=["cases.parquet", prefix + "*/metrics.parquet", prefix + "*/inject_time.txt"],
         local_dir=str(cache_dir),
     )
 
-    return cache_dir
 
-
-def load_cases(suite="RE2", system="ob", cache_dir=None):
+def load_cases(suite, system, cache_dir):
     import pandas as pd
-
-    if cache_dir is None:
-        cache_dir = Path.home() / ".cache" / "nexus" / "rcaeval"
-    cache_dir = Path(cache_dir)
 
     idx_path = cache_dir / "cases.parquet"
     if not idx_path.exists():
         download_suite(suite, system, cache_dir)
-
     df = pd.read_parquet(idx_path)
     mask = (df["suite"] == suite) & (df["system"] == system)
     return df[mask].reset_index(drop=True)
 
 
-def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine="all"):
+def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None):
     from nexus import diagnosis
     from nexus_core.baseline import rule_based_diagnose, rule_based_multi_hop_diagnose
     from nexus_core.diagnosis import infer_root_cause_topological
     from nexus_core.engine import Evidence
+    from nexus_core.calibration import Prediction, brier_score, expected_calibration_error, wilson_interval
 
     if cache_dir is None:
         cache_dir = Path.home() / ".cache" / "nexus" / "rcaeval"
@@ -248,9 +224,15 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
     if limit is not None:
         cases_df = cases_df.head(limit)
 
-    download_suite(suite, system, cache_dir)
+    if any(
+        not (cache_dir / case / filename).exists()
+        for case in cases_df["case"]
+        for filename in ("metrics.parquet", "inject_time.txt")
+    ):
+        download_suite(suite, system, cache_dir)
 
     results = []
+    predictions = []
     engine_stats = {
         "bayesian_topological": {"top1": 0, "top3": 0, "abstain": 0},
         "legacy_softmax": {"top1": 0, "top3": 0, "abstain": 0},
@@ -265,11 +247,10 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         if not case_dir.exists():
             continue
 
-        parsed = parse_case(case_dir, row.to_dict(), topology)
+        parsed = parse_case(case_dir, topology)
         if parsed is None:
             continue
 
-        truth = parsed["truth_service"]
         evidence = [
             Evidence(
                 kind="metric",
@@ -283,56 +264,35 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
             for s in parsed["symptoms"]
         ]
 
-        # 1. Bayesian
-        verdict = diagnosis.diagnose(
-            service=parsed["service"],
-            symptoms=parsed["symptoms"],
-            logs=parsed.get("logs", []),
-            topology=parsed["topology"],
+        verdict = diagnosis.diagnose(**parsed)
+        service = parsed["service"]
+        leg_cause, _, leg_cands = infer_root_cause_topological(
+            service=service, anomalies=parsed["symptoms"], logs=[],
+            historical_matches=[], topology=topology, nodes=list(topology),
         )
-        candidates = verdict.get("candidates", {}) or {}
-        top3 = [c for c, _ in sorted(candidates.items(), key=lambda kv: kv[1], reverse=True)][:3]
+        answers = {
+            "bayesian_topological": verdict,
+            "legacy_softmax": {"rootCause": leg_cause, "candidates": leg_cands},
+            "rule_based": rule_based_diagnose(service, evidence, topology),
+            "rule_based_multi_hop": rule_based_multi_hop_diagnose(service, evidence, topology),
+        }
+
+        # Read the label only after every engine has returned.
+        truth = row["root_cause_service"]
+        for name, answer in answers.items():
+            prediction = Prediction(answer["candidates"], truth, bool(answer.get("abstained")))
+            ranked = prediction.ranked[:3]
+            stats = engine_stats[name]
+            stats["top1"] += int(answer["rootCause"] == truth)
+            stats["top3"] += int(truth in ranked)
+            stats["abstain"] += int(prediction.abstained)
+            if name == "bayesian_topological":
+                predictions.append(prediction)
+                top3 = ranked
+
         bay_match = verdict["rootCause"] == truth
         bay_top3 = truth in top3
-        if bay_match:
-            engine_stats["bayesian_topological"]["top1"] += 1
-        if bay_top3:
-            engine_stats["bayesian_topological"]["top3"] += 1
-        if verdict.get("abstained"):
-            engine_stats["bayesian_topological"]["abstain"] += 1
-
-        # 2. Legacy Softmax
-        leg_cause, leg_conf, leg_cands = infer_root_cause_topological(
-            service=parsed["service"],
-            anomalies=parsed["symptoms"],
-            logs=[],
-            historical_matches=[],
-            topology=parsed["topology"],
-            nodes=list(parsed["topology"].keys()),
-        )
-        leg_top3 = [c for c, _ in sorted(leg_cands.items(), key=lambda kv: kv[1], reverse=True)][:3]
-        if leg_cause == truth:
-            engine_stats["legacy_softmax"]["top1"] += 1
-        if truth in leg_top3:
-            engine_stats["legacy_softmax"]["top3"] += 1
-
-        # 3. Rule-based (1-hop)
-        rb_res = rule_based_diagnose(parsed["service"], evidence, parsed["topology"])
-        rb_top3 = [c for c, _ in sorted(rb_res["candidates"].items(), key=lambda kv: kv[1], reverse=True)][:3]
-        if rb_res["rootCause"] == truth:
-            engine_stats["rule_based"]["top1"] += 1
-        if truth in rb_top3:
-            engine_stats["rule_based"]["top3"] += 1
-
-        # 4. Rule-based (multi-hop)
-        rb_multi = rule_based_multi_hop_diagnose(parsed["service"], evidence, parsed["topology"])
-        rb_multi_top3 = [c for c, _ in sorted(rb_multi["candidates"].items(), key=lambda kv: kv[1], reverse=True)][:3]
-        if rb_multi["rootCause"] == truth:
-            engine_stats["rule_based_multi_hop"]["top1"] += 1
-        if truth in rb_multi_top3:
-            engine_stats["rule_based_multi_hop"]["top3"] += 1
-
-        fault = parsed.get("truth_fault", "unknown")
+        fault = row["fault"]
         per_fault.setdefault(fault, {"n": 0, "top1": 0, "top3": 0})
         per_fault[fault]["n"] += 1
         if bay_match:
@@ -341,7 +301,7 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
             per_fault[fault]["top3"] += 1
 
         results.append({
-            "case": parsed["case"],
+            "case": case_name,
             "truth": truth,
             "predicted": verdict["rootCause"],
             "confidence": verdict["confidence"],
@@ -352,12 +312,12 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
             "predictions": {
                 "bayesian": verdict["rootCause"],
                 "legacy": leg_cause,
-                "rule_based": rb_res["rootCause"],
-                "rule_based_multi_hop": rb_multi["rootCause"],
+                "rule_based": answers["rule_based"]["rootCause"],
+                "rule_based_multi_hop": answers["rule_based_multi_hop"]["rootCause"],
             },
-            "n_symptoms": parsed["n_significant"],
-            "truth_fault": parsed["truth_fault"],
-            "has_logs": parsed.get("has_logs", False),
+            "n_symptoms": len(parsed["symptoms"]),
+            "truth_fault": fault,
+            "has_logs": bool(parsed["logs"]),
         })
 
     if not results:
@@ -369,7 +329,7 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
     abstain = engine_stats["bayesian_topological"]["abstain"] / n
     avg_conf = sum(r["confidence"] for r in results) / n
 
-    from nexus_core.calibration import wilson_interval
+    ece, _ = expected_calibration_error(predictions)
 
     ci_low, ci_high = wilson_interval(engine_stats["bayesian_topological"]["top1"], n)
 
@@ -395,6 +355,9 @@ def run_evaluation(suite="RE2", system="ob", limit=None, cache_dir=None, engine=
         "suite": suite,
         "system": system,
         "n_cases": n,
+        "n_skipped": len(cases_df) - n,
+        "brier_score": brier_score(predictions),
+        "ece": ece,
         "top1_accuracy": top1,
         "top1_wilson_ci": [round(ci_low, 4), round(ci_high, 4)],
         "top3_accuracy": top3_acc,

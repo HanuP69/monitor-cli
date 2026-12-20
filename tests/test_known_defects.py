@@ -177,49 +177,15 @@ def test_defect_action_is_auto_executed_on_an_uncalibrated_threshold():
 
 
 # --------------------------------------------------------------------------
-# Defect: three divergent implementations of the same statistic
+# A flat baseline must not invent a z-score in the current detector.
 # --------------------------------------------------------------------------
 
-def test_defect_three_divergent_zscore_implementations_exist(repo_root: Path):
-    """The same statistic is computed three different ways.
+def test_flat_history_no_longer_produces_an_extreme_zscore():
+    from nexus_core.stats import zscore
 
-      cli/src/commands/monitor.js:74      floor = max(std, 1.0)   [DELETED in Phase 1]
-      agent-engine/math_engine.py:4        floor = max(std, 0.05 * mean)
-      agent-engine/run_real_noisy_evaluation.py:76
-                                            floor = max(std, 0.08 * mean, 0.5)
-
-    A monitoring system with three definitions of "anomalous" cannot produce
-    a reproducible incident. The Node implementation is gone; the two Python
-    ones still disagree.
-
-    Fixed by: Phase 2 — one implementation, inside `nexus_core`.
-    """
-    noisy_py = (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "max(b_std_raw, 0.08 * abs(b_mean), 0.5)" in noisy_py
-    assert "0.08 * abs(b_mean)" != "0.05 * abs(mean_val)"  # the two Python floors differ
-
-
-def test_defect_the_two_python_zscores_disagree_on_flat_history():
-    """Demonstrate the divergence numerically rather than by inspection."""
-    history = [10.0, 10.0, 10.0, 10.0]
-    current = 13.0
-
-    # agent-engine/math_engine.py:4 — floor 0.05 * mean
-    py_z, _mean, _floor, _anomaly = calculate_zscore(history, current)
-
-    # agent-engine/run_real_noisy_evaluation.py:76 — floor max(std, 0.08*mean, 0.5)
-    mean = sum(history) / len(history)
-    variance = sum((h - mean) ** 2 for h in history) / len(history)
-    std = variance ** 0.5
-    other_floor = max(std, 0.08 * abs(mean), 0.5)
-    other_z = (current - mean) / other_floor
-
-    assert py_z == pytest.approx(6.0)
-    assert other_z == pytest.approx(3.75)
-    assert py_z != pytest.approx(other_z)
+    history = [10.0] * 4
+    assert calculate_zscore(history, 13.0)[0] == pytest.approx(6.0)
+    assert zscore(13.0, history).z == 0.0
 
 
 # --------------------------------------------------------------------------
@@ -242,60 +208,22 @@ def test_defect_metric_baseline_lives_in_process_memory():
 
 
 # --------------------------------------------------------------------------
-# Defect: the agent engine cannot start without the vector database
+# The old API and broken data loader have been retired.
 # --------------------------------------------------------------------------
 
-def test_defect_agent_engine_requires_qdrant_to_import(repo_root: Path):
-    """main.py:13 constructs KnowledgeRAG() at module scope and rag.py:15-16
-    opens a Qdrant client in __init__. If Qdrant is unreachable the FastAPI
-    application fails to import, contradicting README.md:10.
+def test_the_api_imports_without_a_vector_database(monkeypatch):
+    import sys
 
-    We assert the *absence* of qdrant_client in this environment, which is
-    the observable proof that the engine is not vector-db-independent.
-    """
-    try:
-        import qdrant_client  # noqa: F401
-    except ImportError:
-        installed = False
-    else:
-        installed = True
-
-    rag_source = (repo_root / "agent-engine" / "rag.py").read_text(encoding="utf-8")
-    main_source = (repo_root / "agent-engine" / "main.py").read_text(encoding="utf-8")
-
-    assert "rag_engine = KnowledgeRAG()" in main_source, "RAG is constructed at module scope"
-    assert "QdrantClient(" in rag_source, "the Qdrant client is created in __init__"
-
-    if not installed:
-        pytest.skip(
-            "qdrant_client is not installed in this environment, which is itself "
-            "the proof that agent-engine cannot be imported without it"
-        )
+    monkeypatch.setitem(sys.modules, "qdrant_client", None)
+    from nexus.api.app import app
+    assert any(route.path == "/api/health" for route in app.routes)
 
 
-# --------------------------------------------------------------------------
-# Defect: the real-noisy evaluation path is broken
-# --------------------------------------------------------------------------
+def test_the_legacy_directory_only_contains_the_executable_audit(repo_root: Path):
+    assert {p.name for p in (repo_root / "agent-engine").glob("*.py")} == {
+        "agents.py", "graph.py", "math_engine.py", "schemas.py",
+    }
 
-def test_defect_real_noisy_evaluation_path_is_broken(repo_root: Path):
-    """run_real_noisy_evaluation.py:165 reads `cases.parquet`, but
-    download_dataset.py only fetches the per-case metrics/logs parquet and
-    never fetches `cases.parquet`. The `--real-noisy` CLI flag therefore
-    fails before producing any result.
-    """
-    downloader = (repo_root / "agent-engine" / "download_dataset.py").read_text(encoding="utf-8")
-    assert "cases.parquet" not in downloader
-
-    evaluator = (repo_root / "agent-engine" / "run_real_noisy_evaluation.py").read_text(
-        encoding="utf-8"
-    )
-    assert 'read_parquet("cases.parquet")' in evaluator
-    assert not (repo_root / "agent-engine" / "cases.parquet").exists()
-
-
-# --------------------------------------------------------------------------
-# Inverted in Phase 1 — these now guard the fixes
-# --------------------------------------------------------------------------
 
 def test_kafka_has_been_removed_entirely(repo_root: Path):
     """ADR 0002. The baseline declared `aiokafka` and used `kafkajs` to
@@ -305,7 +233,7 @@ def test_kafka_has_been_removed_entirely(repo_root: Path):
         assert not re.search(r"^\s*import\s+aiokafka", text, re.M), path.name
         assert not re.search(r"^\s*from\s+aiokafka", text, re.M), path.name
 
-    requirements = (repo_root / "agent-engine" / "requirements.txt").read_text(encoding="utf-8")
+    requirements = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
     assert "aiokafka" not in requirements
 
 

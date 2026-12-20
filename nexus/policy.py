@@ -52,8 +52,6 @@ APPROVER_ROLES = {
     "collect_additional_evidence": {"ADMIN", "OPERATOR"},
 }
 
-# The role an operator must hold to *propose* an action at all.
-PROPOSER_ROLES = {"ADMIN", "OPERATOR", "VIEWER"}
 
 
 @dataclass
@@ -198,7 +196,3 @@ def check(
         ),
         detail={"action_name": action_name, "role": operator_role},
     )
-
-
-def can_propose(operator_role: str | None) -> bool:
-    return (operator_role or "VIEWER") in PROPOSER_ROLES

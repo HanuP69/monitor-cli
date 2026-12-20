@@ -225,9 +225,12 @@ def test_re_ingesting_a_metric_sample_updates_rather_than_duplicates(api):
     }]})
 
     series = api.get(f"/api/ingest/metrics/{service}/{metric}").json()
-    matching = [p for p in series["series"] if p["bucket"].startswith(bucket[:19])]
-    assert len(matching) == 1
-    assert matching[0]["count"] == 5
+    assert len(series["series"]) == 1
+    point = series["series"][0]
+    # PostgreSQL can return the same instant in the server's time zone.
+    assert datetime.fromisoformat(point["bucket"].replace("Z", "+00:00")) == datetime.fromisoformat(bucket)
+    assert point["count"] == 5
+    assert point["p50"] == pytest.approx(3.0)
 
 
 # --------------------------------------------------------------------------

@@ -37,10 +37,10 @@ TOPOLOGY = {
 }
 
 
-def metric(component: str, name: str, z: float, value: float = 100.0) -> Evidence:
+def metric(component: str, name: str, z: float, value: float = 100.0, direction: str = "up") -> Evidence:
     return Evidence(
         kind="metric", component=component, source=component,
-        observed_value=value, baseline_value=10.0, z=z,
+        observed_value=value, baseline_value=10.0, z=z, direction=direction,
         payload={"metric": name, "service": component},
     )
 
@@ -397,3 +397,64 @@ def test_the_brier_score_rewards_a_calibrated_posterior():
 def test_the_brier_score_is_zero_for_a_perfect_posterior():
     predictions = [Prediction(candidates={"a": 1.0}, truth="a")]
     assert brier_score(predictions, ["a"]) == pytest.approx(0.0)
+
+
+def test_direction_aware_dampens_conflicting_direction():
+    ev_up = [metric("redis", "pool_wait_ms", 12.0, direction="up")]
+    ev_down = [metric("redis", "pool_wait_ms", 12.0, direction="down")]
+    v_up = diagnose("payment-service", ev_up, TOPOLOGY, direction_aware=True)
+    v_down = diagnose("payment-service", ev_down, TOPOLOGY)
+    up = v_up.contributions[0]["log_likelihood_ratio"]
+    down = v_down.contributions[0]["log_likelihood_ratio"]
+    assert up > 0
+    assert down == pytest.approx(up / 2, abs=0.0001)
+
+
+def test_direction_aware_can_be_disabled():
+    ev = [metric("redis", "pool_wait_ms", 12.0, direction="down")]
+    v_on = diagnose("payment-service", ev, TOPOLOGY, direction_aware=True)
+    v_off = diagnose("payment-service", ev, TOPOLOGY, direction_aware=False)
+    assert v_off.contributions[0]["log_likelihood_ratio"] > v_on.contributions[0]["log_likelihood_ratio"]
+
+
+def test_independent_close_candidates_trigger_abstention():
+    evidence = [metric("redis", "pool_wait_ms", 12), metric("postgres", "query_ms", 11)]
+    verdict = diagnose("payment-service", evidence, TOPOLOGY)
+    assert verdict.abstained
+    assert verdict.root_cause is None
+
+
+def test_synthetic_evaluation_preserves_comparisons_without_retrieval(monkeypatch):
+    from nexus import bench, knowledge
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("synthetic scoring must run without the knowledge database")
+
+    monkeypatch.setattr(knowledge, "search", unexpected)
+    monkeypatch.setattr(knowledge, "index_documents", unexpected)
+    report = bench.run(count=60, seed=11)
+    assert report.count == 30
+    assert len(report.engines) == 4
+    assert report.engines.keys() == report.log_ablation.keys()
+    assert report.leakage and report.component_leakage and report.renaming
+    assert "rag" not in report.as_dict()
+
+
+def test_sensitivity_perturbs_metrics_without_changing_logs_or_input(monkeypatch):
+    from nexus import bench
+
+    scenario = generator.generate(TOPOLOGY, count=1, seed=11)[0]
+    scenario.logs = ["[WARN] redis: connection stalled"]
+    observations = []
+
+    def capture(service, evidence, topology):
+        observations.append(evidence)
+        return diagnose(service, evidence, topology)
+
+    monkeypatch.setattr(bench, "diagnose", capture)
+    bench.run_sensitivity([scenario], TOPOLOGY, perturbations=(0, 0.4))
+    original, scaled = observations
+    assert original == bench.to_evidence(scenario)
+    assert original[-1] == scaled[-1] and original[-1].kind == "log"
+    assert scaled[0].z == pytest.approx(original[0].z * 1.4)
+    assert scaled[0].z != original[0].z

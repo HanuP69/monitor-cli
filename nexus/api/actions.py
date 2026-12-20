@@ -18,7 +18,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from .. import db, policy
 from ..executor import ExecutionRefused, Executor, audit

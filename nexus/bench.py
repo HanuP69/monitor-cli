@@ -1,17 +1,16 @@
 """The synthetic benchmark harness.
 
-Runs the same scenarios through three engines and reports every metric:
+Runs the same scenarios through four engines and reports every metric:
 
 | engine | what it is |
 | --- | --- |
 | `legacy_softmax` | the baseline engine this project inherited — hand-tuned weights and a softmax, presented as a posterior |
 | `rule_based` | the explainable one-hop heuristic an on-call engineer would apply |
+| `rule_based_multi_hop` | a heuristic that follows transitive dependencies |
 | `bayesian_topological` | the engine in `nexus_core.engine` |
 
-The comparison is run on a **held-out split**: the scenarios are generated
-from two different seeds, and only the second is scored. Nothing is fitted,
-so the split is about *the data*, not about tuning — but it is still the
-right discipline, and it is reported.
+The scored half uses a fixed seed offset for reproducible comparisons.
+No model is fitted during evaluation.
 
 ## What this benchmark does and does not show
 
@@ -22,24 +21,20 @@ symptom magnitude becomes less informative.
 It does not show anything about the real world. The generator and the engine
 share a causal assumption — that a symptom degrades as it travels up a
 dependency chain — so this is a controlled experiment on that assumption
-rather than evidence about it. The sensitivity analysis exists precisely to
-show how much the result depends on the exact parameterisation.
+rather than evidence about it. Sensitivity runs perturb metric z-scores while leaving logs unchanged.
 """
 
 from __future__ import annotations
 
-import copy
-import json
 import logging
 import time
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Sequence
 
 from nexus_core import calibration, generator
 from nexus_core.baseline import rule_based_diagnose, rule_based_multi_hop_diagnose
 from nexus_core.diagnosis import infer_root_cause_topological
-from nexus_core.engine import DISTRIBUTIONS, Evidence, diagnose
+from nexus_core.engine import Evidence, diagnose
 
 from .topology.fixtures import FIXTURE_TOPOLOGY
 
@@ -81,7 +76,7 @@ def to_evidence(scenario) -> list[Evidence]:
 
 
 # ---------------------------------------------------------------------------
-# The three engines
+# The four engines
 # ---------------------------------------------------------------------------
 
 def run_legacy(scenario, evidence: Sequence[Evidence]) -> dict[str, Any]:
@@ -281,144 +276,6 @@ def renaming_invariance(
 
 
 # ---------------------------------------------------------------------------
-# Retrieval and its ablation
-# ---------------------------------------------------------------------------
-
-def _query_for(scenario) -> str:
-    """The query the system builds from the observed symptoms.
-
-    It is built from the **metric names only**, and that is a measured
-    decision rather than a convenience:
-
-    | query                     | top-1 fault | top-1 component | exact@5 |
-    |---------------------------|-------------|-----------------|---------|
-    | metrics + component names | 37.7 %      | 24.7 %         | 42.3 %  |
-    | metrics only              | **97.0 %**  | 15.7 %         | **74.0 %** |
-    | component names only      | 0.0 %       | 0.0 %          | 19.0 %  |
-
-    The corpus encodes the *failure pattern*, and the metric names are what
-    the pattern is made of. Adding the component names pulls the retrieval
-    towards documents about those components — which are frequently about the
-    wrong fault — and halves the fault accuracy. (The component names alone
-    are worse still: the topology document mentions every component, so it
-    always wins.)
-
-    The division of labour is the point: **retrieval identifies the failure
-    pattern, the topology identifies the component.** Neither alone is
-    enough, and that is why the two are separate mechanisms.
-    """
-    return " ".join(sorted({s["metric"] for s in scenario.evidence}))
-
-
-def evaluate_rag(
-    scenarios: Sequence[Any],
-    top_k: int = 5,
-    corpus: int | None = None,
-) -> dict[str, Any]:
-    """Does retrieval find the right document, and does it help?
-
-    Two numbers:
-
-    * **recall@k** — is the runbook for the true cause in the top k? The
-      corpus size is reported alongside, because recall@k over a ten-document
-      corpus is about 1.0 by construction and means nothing.
-    * **the ablation** — the diagnosis accuracy with the retrieved document
-      as evidence, and without it. The difference is the value of retrieval.
-    """
-    from nexus import knowledge
-
-    if not scenarios:
-        return {"detail": "no scenarios"}
-
-    corpus_size = corpus if corpus is not None else knowledge.corpus_size()
-
-    hits = 0
-    fault_hits = 0
-    top1_fault_hits = 0
-    seen = 0
-    with_rag_correct = 0
-    without_rag_correct = 0
-
-    for scenario in scenarios:
-        query = _query_for(scenario)
-        documents = knowledge.search(query, top_k=top_k)
-        retrieved_ids = {d["id"] for d in documents}
-
-        expected = knowledge.document_for(scenario.root_cause, scenario.fault)
-        if expected is not None:
-            seen += 1
-            if expected["id"] in retrieved_ids:
-                hits += 1
-            # The fault-level hit: did we retrieve *a* document describing the
-            # right fault, even if for the wrong component? This separates
-            # "the retrieval could not tell what kind of failure this was"
-            # from "the retrieval could not tell which component failed" —
-            # and the second is the topology's job, not the corpus's.
-            for document in documents:
-                metadata = document.get("metadata") or {}
-                if isinstance(metadata, dict) and metadata.get("fault") == scenario.fault:
-                    fault_hits += 1
-                    break
-            if documents:
-                metadata = documents[0].get("metadata") or {}
-                if isinstance(metadata, dict) and metadata.get("fault") == scenario.fault:
-                    top1_fault_hits += 1
-
-        # --- the ablation -------------------------------------------------
-        evidence = to_evidence(scenario)
-
-        without = diagnose(scenario.service, evidence, scenario.topology)
-        if without.root_cause == scenario.root_cause:
-            without_rag_correct += 1
-
-        # The retrieved document contributes the FAILURE PATTERN — the
-        # metrics that characterise it — not a component attribution.
-        #
-        # The first version of this injected each retrieved document as log
-        # evidence attributed to the component the document was about, and
-        # it made the diagnosis **20 points worse**: the retrieval returns
-        # documents for several components, and each false attribution
-        # became a false piece of evidence. That is the difference between
-        # retrieval improving the evidence and manufacturing certainty.
-        #
-        # Only the *top-ranked* document's signature is used. Taking the
-        # union of the top five made it worse again, for the same reason:
-        # five documents means five components' worth of metrics, and
-        # everything starts looking like a source.
-        signature: set[str] = set()
-        if documents:
-            metadata = documents[0].get("metadata") or {}
-            if isinstance(metadata, dict):
-                signature.update(
-                    str(m).lower() for m in (metadata.get("metrics") or [])
-                )
-
-        with_rag = diagnose(
-            scenario.service, evidence, scenario.topology,
-            signature_metrics=signature or None,
-        )
-        if with_rag.root_cause == scenario.root_cause:
-            with_rag_correct += 1
-
-    total = len(scenarios)
-    return {
-        "corpus_size": corpus_size,
-        "top_k": top_k,
-        "recall_at_k": hits / seen if seen else 0.0,
-        "fault_recall_at_k": fault_hits / seen if seen else 0.0,
-        "top1_fault_recall": top1_fault_hits / seen if seen else 0.0,
-        "chance_recall_at_k": top_k / corpus_size if corpus_size else 0.0,
-        "evaluated": seen,
-        "accuracy_without_rag": without_rag_correct / total if total else 0.0,
-        "accuracy_with_rag": with_rag_correct / total if total else 0.0,
-        "detail": (
-            f"recall@{top_k} = {hits}/{seen} over a corpus of {corpus_size} documents "
-            f"(chance would be {top_k / corpus_size:.1%})"
-        ),
-    }
-
-
-# ---------------------------------------------------------------------------
 # The harness
 # ---------------------------------------------------------------------------
 
@@ -435,7 +292,6 @@ class Report:
     leakage: dict[str, Any] = field(default_factory=dict)
     component_leakage: dict[str, Any] = field(default_factory=dict)
     renaming: dict[str, Any] = field(default_factory=dict)
-    rag: dict[str, Any] = field(default_factory=dict)
     sensitivity: list[dict[str, Any]] = field(default_factory=list)
     log_ablation: dict[str, dict[str, Any]] = field(default_factory=dict)
     duration_seconds: float = 0.0
@@ -453,7 +309,6 @@ class Report:
             "leakage": self.leakage,
             "component_leakage": self.component_leakage,
             "renaming": self.renaming,
-            "rag": self.rag,
             "sensitivity": self.sensitivity,
             "log_ablation": self.log_ablation,
             "duration_seconds": self.duration_seconds,
@@ -466,7 +321,6 @@ def run(
     amplify_rate: float = 0.0,
     topology: dict[str, list[str]] | None = None,
     sensitivity: bool = True,
-    rag: bool = True,
     topology_provenance: str = "FIXTURE",
     regime: str = "decay",
 ) -> Report:
@@ -480,10 +334,7 @@ def run(
     started = time.perf_counter()
     topology = topology or FIXTURE_TOPOLOGY
 
-    # The training half is generated from one seed and the scored half from
-    # another. Nothing is fitted, so this is a data split rather than a
-    # tuning split — but it is reported as held out.
-    training = generator.generate(topology, count=count // 2, seed=seed, amplify_rate=amplify_rate, regime=regime)
+    # Preserve the original scored split without generating its unused counterpart.
     heldout = generator.generate(topology, count=count // 2, seed=seed + 1000, amplify_rate=amplify_rate, regime=regime)
 
     report = Report(
@@ -498,55 +349,31 @@ def run(
 
     space = sorted(topology.keys())
 
-    for name, engine in ENGINES.items():
-        predictions = []
-        for scenario in heldout:
-            evidence = to_evidence(scenario)
-            try:
-                verdict = engine(scenario, evidence)
-            except Exception as exc:  # pragma: no cover - defensive
-                log.exception("engine %s failed", name)
-                verdict = {"rootCause": None, "confidence": 0.0, "candidates": {},
-                           "abstained": True, "abstainReason": str(exc)}
-            predictions.append(calibration.Prediction(
-                candidates=verdict.get("candidates") or {},
-                truth=scenario.root_cause,
-                abstained=bool(verdict.get("abstained")),
-                identifier=scenario.id,
-            ))
-        report.engines[name] = calibration.summarise(predictions, space)
-
-    # --- Log-stripped ablation: measure how much logs help each engine ---
-    log_stripped: dict[str, dict[str, Any]] = {}
-    for name, engine in ENGINES.items():
-        predictions = []
-        for scenario in heldout:
-            evidence = [e for e in to_evidence(scenario) if e.kind != "log"]
-            try:
-                verdict = engine(scenario, evidence)
-            except Exception as exc:  # pragma: no cover
-                verdict = {"rootCause": None, "confidence": 0.0, "candidates": {},
-                           "abstained": True, "abstainReason": str(exc)}
-            predictions.append(calibration.Prediction(
-                candidates=verdict.get("candidates") or {},
-                truth=scenario.root_cause,
-                abstained=bool(verdict.get("abstained")),
-                identifier=scenario.id,
-            ))
-        log_stripped[name] = calibration.summarise(predictions, space)
-    report.log_ablation = log_stripped
+    for with_logs, metrics in ((True, report.engines), (False, report.log_ablation)):
+        for name, engine in ENGINES.items():
+            predictions = []
+            for scenario in heldout:
+                evidence = to_evidence(scenario)
+                if not with_logs:
+                    evidence = [e for e in evidence if e.kind != "log"]
+                try:
+                    verdict = engine(scenario, evidence)
+                except Exception as exc:  # pragma: no cover - defensive
+                    log.exception("engine %s failed", name)
+                    verdict = {"rootCause": None, "confidence": 0.0, "candidates": {},
+                               "abstained": True, "abstainReason": str(exc)}
+                predictions.append(calibration.Prediction(
+                    candidates=verdict.get("candidates") or {},
+                    truth=scenario.root_cause,
+                    abstained=bool(verdict.get("abstained")),
+                    identifier=scenario.id,
+                ))
+            metrics[name] = calibration.summarise(predictions, space)
 
     if sensitivity:
         report.sensitivity = run_sensitivity(heldout, topology)
 
     report.renaming = renaming_invariance(heldout, topology)
-
-    if rag:
-        try:
-            report.rag = evaluate_rag(heldout)
-        except Exception as exc:  # pragma: no cover - depends on the database
-            log.warning("the retrieval evaluation could not run: %s", exc)
-            report.rag = {"detail": f"the retrieval evaluation could not run: {exc}"}
 
     report.duration_seconds = round(time.perf_counter() - started, 2)
     return report
@@ -557,29 +384,16 @@ def run_sensitivity(
     topology: dict[str, list[str]],
     perturbations: Sequence[float] = (0.0, 0.2, 0.4),
 ) -> list[dict[str, Any]]:
-    """How much does the result depend on the assumed distributions?
-
-    The engine's magnitude distributions are *stated assumptions* about how a
-    symptom propagates. If the accuracy only holds for one exact
-    parameterisation, it is not a result. Each perturbation scales the
-    assumed means and standard deviations and the accuracy is recomputed.
-    """
-    global DISTRIBUTIONS
-
-    original = copy.deepcopy(DISTRIBUTIONS)
+    """Measure how larger metric z-scores affect ranking, holding logs and the model fixed."""
     results = []
-
     for perturbation in perturbations:
-        scaled = {}
-        for state, (mean, sigma) in original.items():
-            factor = 1.0 + perturbation
-            scaled[state] = (mean * factor, sigma * factor)
-        DISTRIBUTIONS = scaled
-
         correct = 0
         abstained = 0
         for scenario in scenarios:
-            evidence = to_evidence(scenario)
+            evidence = [
+                replace(item, z=item.z * (1 + perturbation)) if item.z is not None else item
+                for item in to_evidence(scenario)
+            ]
             verdict = diagnose(scenario.service, evidence, topology)
             if verdict.abstained:
                 abstained += 1
@@ -592,7 +406,6 @@ def run_sensitivity(
             "abstention_rate": abstained / len(scenarios) if scenarios else 0.0,
         })
 
-    DISTRIBUTIONS = original
     return results
 
 
@@ -666,8 +479,7 @@ def render(report: Report) -> str:
     lines.append("")
 
     if report.sensitivity:
-        lines.append("  SENSITIVITY: how much does the result depend on the assumed")
-        lines.append("  distributions? (the assumed means and sigmas are scaled together)")
+        lines.append("  SENSITIVITY TO INCREASING METRIC Z-SCORES (logs and model fixed)")
         lines.append(f"    {'PERTURBATION':<16}{'TOP-1':>10}{'ABSTAIN':>10}")
         lines.append("    " + "-" * 36)
         for row in report.sensitivity:
@@ -692,32 +504,6 @@ def render(report: Report) -> str:
                 f"{without_logs:>10.1%}"
                 f"{delta:>+8.1%}"
             )
-        lines.append("")
-
-    if report.rag:
-        lines.append("  RETRIEVAL AND ITS ABLATION")
-        lines.append(f"    {report.rag.get('detail', 'not run')}")
-        if "accuracy_with_rag" in report.rag:
-            lines.append(
-                f"    recall@{report.rag['top_k']} for the right FAULT:  "
-                f"{report.rag.get('fault_recall_at_k', 0):.1%} "
-                f"(chance {report.rag.get('chance_recall_at_k', 0):.1%})"
-            )
-            lines.append(
-                f"    diagnosis accuracy without retrieval: "
-                f"{report.rag['accuracy_without_rag']:.1%}"
-            )
-            lines.append(
-                f"    diagnosis accuracy with retrieval:    "
-                f"{report.rag['accuracy_with_rag']:.1%}"
-            )
-            delta = report.rag["accuracy_with_rag"] - report.rag["accuracy_without_rag"]
-            lines.append(f"    the value of retrieval: {delta:+.1%} top-1")
-            lines.append("")
-            lines.append("    Reading: the corpus identifies the FAILURE PATTERN from the symptoms;")
-            lines.append("    the topology identifies the COMPONENT. The retrieval tells the engine")
-            lines.append("    which symptom is the diagnostic one, and the graph then says which")
-            lines.append("    component it points at.")
         lines.append("")
 
     lines.append("=" * 78)

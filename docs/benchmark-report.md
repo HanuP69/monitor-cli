@@ -79,7 +79,13 @@ RCAEval is the published benchmark for microservice root-cause analysis
 (WWW 2025, MIT licence, 735 labelled cases across Online Boutique, Sock
 Shop and Train Ticket).
 
-### 4.1 Current result (RE2-OB, 83 cases, metrics only)
+### 4.1 RE2-OB results with metrics only
+
+The [cached rerun](datasets.md) scored 71/83 Top-1 (85.5%) and 74/83 Top-3
+(89.2%). Seven of 90 indexed cases had no usable evidence. Three scored cases
+resulted in abstentions. Brier score was 0.2198 and ECE was 0.0971.
+
+The table below preserves the earlier run for comparison.
 
 | fault type | accuracy | n |
 |---|---|---|
@@ -114,41 +120,25 @@ their latency and error metrics move less — and that is the honest frontier.
 
 ---
 
-## 5. MEASURED — the reliability spine
+## 5. Recovery checks
 
-| metric | value | source |
-|---|---|---|
-| duplicate incident rate | 0 | partial unique index on `incidents (fingerprint)` |
-| lost jobs | 0 | the outbox row persists until published |
-| recovery success rate | measured per run | `nexus benchmark reliability` |
-| mean time to detect | measured per run | reported per run |
-| mean time to diagnose | measured per run | reported per run |
-| queue lag | measured per run | reported per run |
+`nexus chaos test --suite reliability --json` produces observations and a
+verdict for each of six scenarios. These cover worker crashes before and
+after persistence, duplicate delivery, stale writes, a Redis outage during
+publication and a PostgreSQL outage during a write. Use an idle disposable
+stack. See [the cleanup report](cleanup-report.md) for the checks run locally.
 
-Six chaos scenarios, all passing: `worker-crash-after-read`,
-`worker-crash-after-persist`, `duplicate-event-delivery`,
-`stale-worker-overwrite`, `redis-outage-during-investigation`,
-`postgres-outage-during-write`.
-
-The load benchmark runs the same workload against 1, 2 and 4 workers and
-reports throughput and latency at each, including the case where more
-workers do not help.
-
-## 6. Reproducing this report
+## 6. Reproducing the evaluation
 
 ```bash
-nexus up
-nexus api
-nexus auth register admin@nexus.io admin123 "Lead SRE" --role ADMIN
 nexus evaluate --dataset synthetic --count 600 --seed 11
 nexus evaluate --dataset synthetic --count 600 --seed 11 --regime retry_storm
 nexus evaluate --dataset synthetic --count 600 --seed 11 --regime packet_loss
-nexus evaluate --dataset rcaeval --count 90
-nexus benchmark reliability
-nexus benchmark load --workers 1,2,4 --duration 30
+nexus evaluate --dataset rcaeval --json
 python scripts/audit/reproduce_baseline_claim.py
 python -m pytest
 ```
 
-Every number in this report is produced by a command in the repository.
-None of them is asserted in prose.
+The synthetic sensitivity analysis increases metric z-scores by 0%, 20%
+and 40% while holding the model and log evidence fixed. The historical
+audit returns exit code 1 when the original accuracy claim fails.

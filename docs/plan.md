@@ -1,6 +1,11 @@
 # NEXUS Refactor Plan
 
-**Status:** Phase 1 complete · 2026-10-22
+**Historical implementation plan** · 2026-10-22
+
+> The YAML fault catalogue, load and reliability benchmarks, and generated
+> runbook experiments described below have been retired. See the
+> [current CLI](cli-contract.md) and [cleanup report](cleanup-report.md).
+
 **Baseline commit:** `2f4e871`
 **Budget:** 21 working days (unchanged)
 

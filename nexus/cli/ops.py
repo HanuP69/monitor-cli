@@ -135,8 +135,8 @@ def stress(
 # ---------------------------------------------------------------------------
 
 def evaluate(
-    dataset: Optional[Path] = typer.Option(None, "--dataset", "-d", help="Labelled JSON dataset, or 'synthetic'."),
-    count: int = typer.Option(400, "--count", "-c", help="Scenarios to generate for the synthetic benchmark."),
+    dataset: Optional[Path] = typer.Option(None, "--dataset", "-d", help="Labelled JSON dataset, 'synthetic' or 'rcaeval'."),
+    count: int = typer.Option(400, "--count", "-c", help="Synthetic split size. Half are scored."),
     seed: int = typer.Option(0, "--seed", help="Generator seed."),
     amplify: float = typer.Option(0.0, "--amplify", help="Fraction of scenarios where a victim looks worse than the cause."),
     regime: str = typer.Option("decay", "--regime", help="Synthetic regime: decay | retry_storm | packet_loss."),
@@ -144,15 +144,14 @@ def evaluate(
 ) -> None:
     """Evaluate the diagnosis engine against a labelled dataset.
 
-    `--dataset synthetic` runs the generated benchmark: three engines over
+    `--dataset synthetic` runs the generated benchmark: four engines over
     the same held-out scenarios, with the calibration metrics, the leakage
-    checks, the sensitivity analysis and the retrieval ablation.
+    checks, the z-score sensitivity analysis and the log ablation.
 
     Any other path is a labelled JSON dataset. Its provenance is read from
     `datasets/MANIFEST.json` and printed, and label leakage is detected and
     reported before the numbers are shown.
     """
-    from .. import evaluate as evaluate_mod
 
     if dataset is not None and str(dataset).lower().startswith("synthetic"):
         _evaluate_synthetic(count=count, seed=seed, amplify=amplify, regime=regime, as_json=as_json)
@@ -223,8 +222,6 @@ def _evaluate_rcaeval(
 ) -> None:
     from .. import rcaeval as rcaeval_mod
 
-    render.note("downloading " + suite + "-" + system.upper() +
-                " from Hugging Face (cached after first run)...")
     result = rcaeval_mod.run_evaluation(suite=suite, system=system, limit=limit)
 
     if "error" in result:
@@ -232,7 +229,7 @@ def _evaluate_rcaeval(
         return
 
     if as_json:
-        render.emit(result)
+        render.emit(result, True)
         return
 
     print()
@@ -240,6 +237,9 @@ def _evaluate_rcaeval(
     print("  RCAEval  [" + result["suite"] + "-" + result["system"].upper() + "]  "
           "n=" + str(result["n_cases"]) + "  EXTERNAL (RCAEval, MIT licence)")
     print("=" * 78)
+    print(f"  Cases skipped:       {result['n_skipped']}")
+    print(f"  Brier score:         {result['brier_score']:.4f}")
+    print(f"  ECE:                 {result['ece']:.4f}")
     print("  Top-1 accuracy:      " + "{:.1%}".format(result["top1_accuracy"]) +
           "  (Wilson 95% CI: {:.1%} - {:.1%})".format(result["top1_wilson_ci"][0], result["top1_wilson_ci"][1]))
     print("  Top-3 accuracy:      " + "{:.1%}".format(result["top3_accuracy"]))
@@ -434,9 +434,8 @@ def relay_start(
 def worker_status(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
     """Show the queue state: backlog, pending, dead letters, outbox."""
     from .. import db
-    from ..config import get_settings as _settings
 
-    cfg = _settings()
+    cfg = get_settings()
     payload: dict = {}
     try:
         with db.connection() as conn:
@@ -495,14 +494,9 @@ def actions_list(
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """List the proposed and executed actions."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            res = client.actions(incident_id=incident_id, status=status)
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        res = client.actions(incident_id=incident_id, status=status)
 
     actions = res.get("data") or []
     if as_json:
@@ -531,15 +525,10 @@ def actions_show(
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """Show one action and its audit trail."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            action = client.action(action_id)["data"]
-            audit = client.action_audit(action_id).get("data") or []
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        action = client.action(action_id)["data"]
+        audit = client.action_audit(action_id).get("data") or []
 
     if as_json:
         render.emit({"action": action, "audit": audit}, True)
@@ -566,14 +555,9 @@ def actions_approve(
     reason: str = typer.Option("", "--reason", help="Why this is being approved."),
 ) -> None:
     """Approve a proposed action."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            client.approve_action(action_id, reason)
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        client.approve_action(action_id, reason)
 
     render.ok(f"approved {action_id[:16]}")
 
@@ -583,14 +567,9 @@ def actions_reject(
     reason: str = typer.Option("", "--reason", help="Why this is being rejected."),
 ) -> None:
     """Reject a proposed action."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            client.reject_action(action_id, reason)
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        client.reject_action(action_id, reason)
 
     render.ok(f"rejected {action_id[:16]}")
 
@@ -599,14 +578,9 @@ def actions_execute(
     action_id: str = typer.Argument(..., help="Action identifier."),
 ) -> None:
     """Execute an approved action. At most once."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            result = client.execute_action(action_id)
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        result = client.execute_action(action_id)
 
     data = result.get("data") or {}
     render.banner("NEXUS // ACTION EXECUTED")
@@ -621,14 +595,9 @@ def actions_verify(
     wait_seconds: int = typer.Option(45, "--wait", help="How long to wait for recovery."),
 ) -> None:
     """Verify, independently, that the remediation worked."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            result = client.verify_action(action_id, tolerance=tolerance, wait_seconds=wait_seconds)
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        result = client.verify_action(action_id, tolerance=tolerance, wait_seconds=wait_seconds)
 
     _render_verification(result.get("data") or {})
 
@@ -639,16 +608,11 @@ def incidents_verify(
     wait_seconds: int = typer.Option(45, "--wait", help="How long to wait for recovery."),
 ) -> None:
     """Verify that an incident has recovered, by reading the component directly."""
-    from ..cli.client import NexusClient
 
     with NexusClient() as client:
-        try:
-            result = client.verify_incident(
-                incident_id, tolerance=tolerance, wait_seconds=wait_seconds
-            )
-        except Exception as exc:
-            render.fail(str(exc))
-            return
+        result = client.verify_incident(
+            incident_id, tolerance=tolerance, wait_seconds=wait_seconds
+        )
 
     _render_verification(result.get("data") or {})
 
@@ -683,7 +647,7 @@ def chaos_list(as_json: bool = typer.Option(False, "--json", help="Machine-reada
     rows = [[s["id"], s["layer"], s["description"]] for s in scenarios]
     render.table(["SCENARIO", "LAYER", "WHAT IT BREAKS"], rows)
     render.note("")
-    render.note("Run one with:  nexus chaos test <scenario>")
+    render.note("Run one with:  nexus chaos test --scenario <scenario>")
 
 
 def chaos_test(
@@ -691,45 +655,30 @@ def chaos_test(
     suite: Optional[str] = typer.Option(None, "--suite", help="Run a whole suite."),
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
-    """Inject a failure and report what the system did about it.
-
-    These are demonstrations, not assertions: the scenario breaks something
-    and then measures the outcome.
-    """
+    """Run one recovery scenario or the entire reliability suite."""
     from .. import chaos
 
-    if suite:
-        if suite != "reliability":
-            render.fail(f"unknown suite '{suite}'. Known: reliability")
-        reports = []
-        for scenario_id in chaos.SCENARIOS:
-            render.banner(f"NEXUS // CHAOS: {scenario_id}", "injecting the failure")
-            report = chaos.run(scenario_id)
+    if (scenario is None) == (suite is None):
+        render.fail("choose exactly one of --scenario or --suite reliability")
+    if suite is not None and suite != "reliability":
+        render.fail(f"unknown suite '{suite}'")
+    if scenario is not None and scenario not in chaos.SCENARIOS:
+        render.fail(f"unknown scenario '{scenario}'. See nexus chaos list")
+
+    reports = []
+    for key in ([scenario] if scenario is not None else chaos.SCENARIOS):
+        report = chaos.run(key)
+        reports.append(report)
+        if not as_json:
             _render_chaos_report(report)
-            reports.append(report)
 
-        passed = sum(1 for r in reports if r.get("passed"))
-        render.banner(f"NEXUS // CHAOS SUITE 'reliability'",
-                      f"{passed}/{len(reports)} scenario(s) passed")
-        if as_json:
-            render.emit(reports, True)
-        return
-
-    if not scenario:
-        render.fail("specify a scenario with --scenario, or a suite with --suite")
-        return
-
-    try:
-        report = chaos.run(scenario)
-    except KeyError as exc:
-        render.fail(str(exc))
-        return
-
+    passed = sum(bool(report.get("passed")) for report in reports)
     if as_json:
-        render.emit(report, True)
-        return
-
-    _render_chaos_report(report)
+        render.emit(reports if suite else reports[0], True)
+    elif suite:
+        render.banner("NEXUS // RELIABILITY", f"{passed}/{len(reports)} scenarios passed")
+    if passed != len(reports):
+        raise typer.Exit(code=1)
 
 
 def _render_chaos_report(report: dict[str, Any]) -> None:
@@ -747,157 +696,6 @@ def _render_chaos_report(report: dict[str, Any]) -> None:
     verdict = "PASSED" if report.get("passed") else "FAILED"
     render.note("")
     render.note(f"  RESULT: {verdict}  ({report.get('duration_seconds', '?')}s)")
-
-
-# ---------------------------------------------------------------------------
-# fault catalogue
-# ---------------------------------------------------------------------------
-
-def chaos_catalog(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
-    """List the fault catalogue with its expected outcomes."""
-    from .. import faults
-
-    scenarios = faults.load_catalogue()
-    if as_json:
-        render.emit([s.as_dict() for s in scenarios], True)
-        return
-
-    render.banner(f"NEXUS // FAULT CATALOGUE ({len(scenarios)} SCENARIOS)")
-    rows = []
-    for scenario in scenarios:
-        rows.append([
-            scenario.id,
-            scenario.layer,
-            scenario.expected_root_cause or "-",
-            ", ".join(scenario.not_root_cause) or "-",
-        ])
-    render.table(["SCENARIO", "LAYER", "EXPECTED CAUSE", "MUST NOT BLAME"], rows)
-
-
-def chaos_inject(
-    scenario_id: str = typer.Argument(..., help="Scenario id from the catalogue."),
-    revert: bool = typer.Option(False, "--revert", help="Undo the fault instead of injecting it."),
-) -> None:
-    """Inject a fault from the catalogue, or undo one."""
-    from .. import faults
-
-    try:
-        scenario = faults.get_scenario(scenario_id)
-    except KeyError as exc:
-        render.fail(str(exc))
-        return
-
-    if revert:
-        outcome = faults.revert(scenario)
-        render.banner(f"NEXUS // REVERTING {scenario.id}")
-    else:
-        outcome = faults.inject(scenario)
-        render.banner(f"NEXUS // INJECTING {scenario.id}", scenario.description.strip())
-
-    render.note(f"OK: {outcome.get('ok')}")
-    render.note(f"DETAIL: {json.dumps(outcome, default=str)[:400]}")
-    if not outcome.get("ok"):
-        raise SystemExit(1)
-
-
-def chaos_test(
-    scenario: Optional[str] = typer.Option(None, "--scenario", help="Scenario id."),
-    suite: Optional[str] = typer.Option(None, "--suite", help="Run a whole suite."),
-    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
-) -> None:
-    """Inject a failure and report what the system did about it.
-
-    These are demonstrations, not assertions: each scenario injects a
-    failure and then measures the outcome against the scenario's
-    machine-checkable assertions.
-    """
-    from .. import faults
-
-    if suite:
-        reports = faults.run_suite()
-        if as_json:
-            render.emit(reports, True)
-            return
-        for report in reports:
-            _render_chaos_report(report)
-        passed = sum(1 for r in reports if r.get("passed"))
-        render.banner(f"NEXUS // FAULT SUITE", f"{passed}/{len(reports)} scenario(s) passed")
-        return
-
-    if not scenario:
-        render.fail("specify a scenario with --scenario, or a suite with --suite")
-        return
-
-    try:
-        target = faults.get_scenario(scenario)
-    except KeyError as exc:
-        render.fail(str(exc))
-        return
-
-    report = faults.run(target)
-    if as_json:
-        render.emit(report, True)
-        return
-    _render_chaos_report(report)
-
-
-def _render_chaos_report(report: dict[str, Any]) -> None:
-    render.banner(f"NEXUS // FAULT: {report.get('scenario', 'unknown')}",
-                  report.get("injected", ""))
-    if report.get("error"):
-        render.note(f"[ERROR] {report['error']}")
-        return
-
-    incident = report.get("incident") or {}
-    if incident:
-        render.note(f"INCIDENT:       {incident.get('id')} ({incident.get('status')})")
-    render.note(f"EXPECTED CAUSE: {report.get('expected_root_cause')}")
-
-    for check in report.get("checks") or []:
-        mark = "PASS" if check["passed"] else "FAIL"
-        render.note(f"  [{mark}] {check['assertion']}  expected={check['expected']} "
-                    f"actual={check['actual']}")
-
-    verdict = "PASSED" if report.get("passed") else "FAILED"
-    render.note("")
-    render.note(f"  RESULT: {verdict}  ({report.get('duration_seconds', '?')}s)")
-
-
-# ---------------------------------------------------------------------------
-# benchmark
-# ---------------------------------------------------------------------------
-
-def benchmark_reliability(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
-    """Measure the reliability properties of the running system."""
-    from .. import benchmark
-
-    report = benchmark.reliability()
-    if as_json:
-        render.emit(report.as_dict(), True)
-        return
-    print(benchmark.render_reliability(report))
-
-
-def benchmark_load(
-    workers: str = typer.Option("1,2,4", "--workers", help="Worker counts to compare."),
-    duration: float = typer.Option(30.0, "--duration", help="Seconds of load per worker count."),
-    concurrency: int = typer.Option(8, "--concurrency", help="Concurrent request drivers."),
-    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
-) -> None:
-    """Compare one worker against two and four.
-
-    The point is not to show that more workers are faster. It is to show
-    what actually happens, including the case where a shared resource makes
-    the extra workers useless.
-    """
-    from .. import benchmark
-
-    counts = [int(part) for part in workers.split(",") if part.strip().isdigit()]
-    results = benchmark.load(counts, duration=duration, concurrency=concurrency)
-    if as_json:
-        render.emit([r.as_dict() for r in results], True)
-        return
-    print(benchmark.render_load(results))
 
 
 # ---------------------------------------------------------------------------
@@ -948,7 +746,6 @@ def traces(
         render.fail(f"'{trace_id}' is not a valid trace id")
         return
 
-    import httpx
 
     base = get_api_url()
     try:
@@ -1015,8 +812,7 @@ def onboard(
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """Onboard a pipeline: discover its topology and report it."""
-    from ..topology import RegistryTopology, StaticTopology, YAMLTopology, topology_from_config
-    from ..topology.provider import OTelTopology
+    from ..topology import OTelTopology, RegistryTopology, YAMLTopology, topology_from_config
 
     if yaml_file is not None:
         provider = YAMLTopology(yaml_file)

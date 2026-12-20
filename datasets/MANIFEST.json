@@ -59,17 +59,13 @@
   },
   "rcaeval_external": {
     "provenance": "EXTERNAL",
-    "origin": "RCAEval, fetched at runtime from https://huggingface.co/datasets/phamquiluan/RCAEval by agent-engine/download_dataset.py",
-    "schema": "Per-case metrics.parquet and logs.parquet plus a cases.parquet index",
+    "origin": "RCAEval, fetched by nexus/rcaeval.py from https://huggingface.co/datasets/phamquiluan/RCAEval",
+    "schema": "cases.parquet index with per-case metrics.parquet, inject_time.txt and optional logs.parquet",
     "labels": "root_cause_service and fault type per case",
-    "licence": "NOT YET RECORDED — must be captured before any result computed from this source is published",
-    "label_leakage": "UNKNOWN",
+    "licence": "See docs/datasets.md and verify the upstream licence before redistribution",
+    "label_leakage": "Ground truth is used for scoring only. See tests/test_datasets.py.",
     "usable_for": ["external validation of the diagnosis engine"],
-    "not_usable_for": ["anything, until the licence is recorded and the cases.parquet dependency is fixed"],
-    "known_issues": [
-      "run_real_noisy_evaluation.py reads cases.parquet, which download_dataset.py never downloads",
-      "the licence and citation must be added to the benchmark report before use"
-    ],
-    "recorded_in": "docs/claims-audit.md §1.3"
+    "not_usable_for": ["comparisons across different case sets or scoring rules"],
+    "recorded_in": "docs/datasets.md §4"
   }
 }

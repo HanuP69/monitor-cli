@@ -8,9 +8,8 @@ uses. It replaces three divergent copies that existed in the baseline:
     agent-engine/run_real_noisy_evaluation.py:76
                                               floor = max(std, 0.08 * mean, 0.5)
 
-The first was deleted with the Node CLI in Phase 1. The other two belong to
-the legacy `agent-engine` package and are removed in Phase 5, when the
-diagnosis engine moves into `nexus_core` entirely.
+The original math engine remains isolated for the claims audit. RCAEval
+uses its own preprocessing for comparability with past benchmark runs.
 
 Two deliberate differences from the baseline:
 
@@ -35,7 +34,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Iterable, Sequence
+from typing import Sequence
 
 import numpy as np
 

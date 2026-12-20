@@ -1,36 +1,9 @@
-"""Dependency and composition inventory.
-
-This module is the executable form of "map every dependency" from the
-refactor brief. It records, for each declared dependency, whether it is
-actually used and by what — so that a deletion is justified by evidence
-rather than by a diagram.
-
-Once Phase 1 lands, the "planned removal" assertions in this file are
-inverted in the same commit that performs the removal, exactly as with
-`test_known_defects.py`.
-"""
+"""Keep runtime dependencies, workload fixtures and documentation consistent."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
-
-import pytest
-
-# Python dependencies declared by agent-engine/requirements.txt.
-PY_REQUIREMENTS = {
-    "fastapi",
-    "uvicorn",
-    "pydantic",
-    "numpy",
-    "scipy",
-    "scikit-learn",
-    "sentence-transformers",
-    "qdrant-client",
-    "httpx",
-    "langgraph",
-    "langchain-core",
-}
 
 # Node dependencies declared by the workload fixtures. The gateway and the
 # CLI were Node projects and were removed in Phase 1 (ADR 0010).
@@ -54,31 +27,11 @@ SERVICES_PACKAGE = {
 # Python
 # --------------------------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def py_requirements(repo_root: Path) -> set[str]:
-    raw = (repo_root / "agent-engine" / "requirements.txt").read_text(encoding="utf-8")
-    return {line.split(">=")[0].split("==")[0].strip() for line in raw.splitlines() if line.strip()}
-
-
-def test_requirements_file_matches_the_expected_set(py_requirements: set[str]):
-    assert py_requirements == PY_REQUIREMENTS
-
-
-def test_scikit_learn_is_declared_but_unused(repo_root: Path):
-    """The README advertises 'Isolation Forest' (README.md:53) but no code
-    imports sklearn. The advertised anomaly technique is not implemented.
-    """
-    for path in (repo_root / "agent-engine").glob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        assert not re.search(r"^\s*from\s+sklearn", text, re.M), path.name
-        assert not re.search(r"^\s*import\s+sklearn", text, re.M), path.name
-
-
-def test_scipy_is_declared_but_unused(repo_root: Path):
-    for path in (repo_root / "agent-engine").glob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        assert not re.search(r"^\s*from\s+scipy", text, re.M), path.name
-        assert not re.search(r"^\s*import\s+scipy", text, re.M), path.name
+def test_only_one_runtime_dependency_manifest(repo_root: Path):
+    assert not (repo_root / "agent-engine" / "requirements.txt").exists()
+    project = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+    for dependency in ("scikit-learn", "scipy", "sentence-transformers", "qdrant-client"):
+        assert dependency not in project
 
 
 def test_numpy_is_the_only_real_dependency_of_the_math_engine(repo_root: Path):
@@ -93,9 +46,9 @@ def test_numpy_is_the_only_real_dependency_of_the_math_engine(repo_root: Path):
 
 
 def test_langgraph_is_used_by_the_workflow(repo_root: Path):
-    graph = (repo_root / "agent-engine" / "graph.py").read_text(encoding="utf-8")
+    graph = (repo_root / "nexus" / "workflow.py").read_text(encoding="utf-8")
     assert "from langgraph.graph import" in graph
-    assert "compile()" in graph
+    assert "compile(checkpointer=checkpointer)" in graph
 
 
 # --------------------------------------------------------------------------
@@ -107,12 +60,6 @@ def _node_deps(repo_root: Path, relative: str) -> set[str]:
 
     payload = json.loads((repo_root / relative / "package.json").read_text(encoding="utf-8"))
     return set(payload.get("dependencies", {}))
-
-
-def test_gateway_declares_expected_dependencies(repo_root: Path):
-    """The Node gateway was removed in Phase 1; PostgreSQL and Redis replace
-    MongoDB and the gateway's session store."""
-    assert not (repo_root / "backend" / "gateway").exists()
 
 
 def test_services_declare_expected_dependencies(repo_root: Path):
@@ -180,7 +127,7 @@ def test_the_fixtures_never_swallow_telemetry_errors(repo_root: Path):
 # --------------------------------------------------------------------------
 
 def test_compose_declares_the_reduced_two_service_stack(repo_root: Path):
-    """The runtime stack is PostgreSQL (with pgvector) and Redis.
+    """The runtime stack is PostgreSQL and Redis.
 
     Phase 1 target, per ADR 0001 and ADR 0002. The baseline declared four
     services: mongodb, redis, redpanda and qdrant.
@@ -188,7 +135,6 @@ def test_compose_declares_the_reduced_two_service_stack(repo_root: Path):
     compose = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
 
     assert "postgres:" in compose
-    assert "pgvector/pgvector" in compose
     assert "redis:" in compose
     assert "mongodb:" not in compose
     assert "redpanda" not in compose
@@ -201,6 +147,8 @@ def test_postgres_is_the_durable_store(repo_root: Path):
     assert "postgres" in compose.lower()
 
     schema = (repo_root / "db" / "schema.sql").read_text(encoding="utf-8")
+    assert "knowledge_docs_fts_idx" in schema
+    assert "embedding vector(" not in schema
     for table in ("incidents", "outbox", "diagnoses", "evidence", "actions",
                   "approvals", "audit_log", "spans", "log_events",
                   "metric_samples", "processed_events", "dead_letters"):

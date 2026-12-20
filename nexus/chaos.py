@@ -14,10 +14,11 @@ and then shows the incident was still investigated exactly once.
 | id | What it breaks | What must survive |
 | --- | --- | --- |
 | `worker-crash-after-read` | the worker dies between reading a job and acknowledging it | the job is recovered and investigated exactly once |
+| `worker-crash-after-persist` | the worker dies after commit | a retry acknowledges the job without duplicating the diagnosis |
 | `duplicate-event-delivery` | the same event is delivered twice | one investigation, one diagnosis |
 | `stale-worker-overwrite` | a slow worker tries to write after its lease was taken over | the newer result survives |
 | `redis-outage-during-investigation` | Redis is unavailable while a job is in flight | no job is lost; it is picked up after recovery |
-| `postgres-outage-during-write` | PostgreSQL is unavailable while a result is being written | the write fails cleanly and is retried, not half-applied |
+| `postgres-outage-during-write` | PostgreSQL is unavailable while a result is being written | the write fails without leaving a partial diagnosis |
 
 Every scenario returns a report: what was injected, what was observed, and
 whether each check passed. The report is what `nexus chaos test` prints and
@@ -26,15 +27,16 @@ what the benchmark report quotes.
 
 from __future__ import annotations
 
-import json
 import logging
 import subprocess
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
 from . import bus, db
+from .config import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -49,145 +51,73 @@ COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 def _compose(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["docker", "compose", "-f", str(COMPOSE_FILE), *args],
-        cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=120,
+        cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=120, check=True,
     )
 
 
-def _new_incident(service: str = "payment-service", **kwargs) -> str:
-    """Create an incident through the API, with a unique fingerprint.
+@contextmanager
+def _stopped(service: str):
+    _compose("stop", service)
+    try:
+        yield
+    finally:
+        _compose("up", "-d", service)
 
-    The chaos scenarios run on the host, where there is no operator session,
-    so the service token is used instead.
-    """
-    from .cli.client import NexusClient, NexusError
-    from .config import get_settings
+
+def _new_incident() -> str:
+    """Raise an isolated test incident using the local service token."""
+    from .cli.client import NexusClient
 
     incident_id = f"INC-CHAOS-{uuid.uuid4().hex[:8]}"
     token = get_settings().service_token
-    try:
-        with NexusClient(session_id=token) as client:
-            client.create_incident(
-                id=incident_id,
-                service=service,
-                severity=kwargs.get("severity", "HIGH"),
-                symptoms=kwargs.get("symptoms", [
-                    {"service": "redis", "metric": "redis_latency_ms", "value": 1620,
-                     "baseline": 8.5, "zScore": 18.2},
-                ]),
-                initialTimelineDetail="chaos scenario",
-                fingerprint=f"fp-{uuid.uuid4().hex}",
-            )
-    except NexusError as exc:
-        log.warning("could not create the incident: %s", exc)
+    with NexusClient(session_id=token) as client:
+        client.create_incident(
+            id=incident_id,
+            service="payment-service",
+            severity="HIGH",
+            symptoms=[
+                {"service": "redis", "metric": "redis_latency_ms", "value": 1620,
+                 "baseline": 8.5, "zScore": 18.2},
+            ],
+            initialTimelineDetail="chaos scenario",
+            fingerprint=f"fp-{uuid.uuid4().hex}",
+        )
     return incident_id
 
 
 def _counts(incident_id: str) -> dict[str, int]:
-    from nexus import db as database
-
-    with database.connection() as conn:
-        diagnoses = database.fetch_one(
-            conn, "SELECT count(*) AS n FROM diagnoses WHERE incident_id = %s", (incident_id,)
-        )["n"]
-        processed = database.fetch_one(
-            conn, "SELECT count(*) AS n FROM processed_events WHERE incident_id = %s", (incident_id,)
-        )["n"]
-        evidence = database.fetch_one(
-            conn, "SELECT count(*) AS n FROM evidence WHERE incident_id = %s", (incident_id,)
-        )["n"]
-    return {"diagnoses": diagnoses, "processed_events": processed, "evidence": evidence}
-
-
-def _drain_stream(consumer: str = "chaos-drain", limit: int = 500) -> int:
-    """Acknowledge everything currently in the stream — new *and* pending.
-
-    The scenario needs the victim worker to read *its* message, not a
-    backlog entry. A worker reads up to ten messages at a time, so a
-    backlogged stream means the victim crashes on someone else's job and
-    the scenario proves nothing.
-
-    Pending messages matter as much as new ones: a message that was
-    delivered but never acknowledged stays in the group's pending list
-    forever, and `xreadgroup >` will never return it. They are reclaimed
-    with an idle timeout of zero, which is safe here because the drain is
-    discarding them deliberately.
-    """
-    try:
-        bus.ensure_group("nexus:jobs", "nexus-investigators")
-    except Exception:
-        pass
-
-    drained = 0
-
-    # Pending entries first: they are invisible to a plain read.
-    try:
-        stale = bus.claim_stale(
-            "nexus:jobs", "nexus-investigators", consumer,
-            min_idle_ms=0, count=100, settings=None,
+    with db.connection() as conn:
+        return db.fetch_one(
+            conn,
+            """
+            SELECT (SELECT count(*) FROM diagnoses WHERE incident_id = %s) AS diagnoses,
+                   (SELECT count(*) FROM processed_events WHERE incident_id = %s) AS processed_events
+            """,
+            (incident_id, incident_id),
         )
-        for message_id, _fields in stale:
-            bus.acknowledge("nexus:jobs", "nexus-investigators", message_id)
-            drained += 1
-    except Exception:
-        pass
 
-    for _ in range(limit):
-        messages = bus.read_new(
-            "nexus:jobs", "nexus-investigators", consumer, count=50, block_ms=200
-        )
-        if not messages:
-            break
-        for message_id, _fields in messages:
-            bus.acknowledge("nexus:jobs", "nexus-investigators", message_id)
-            drained += 1
-    return drained
+
+def _stream_idle() -> bool:
+    """Refuse a busy stream. A rehearsal must never discard queued work."""
+    cfg = get_settings()
+    bus.ensure_group(cfg.job_stream, cfg.consumer_group)
+    groups = bus.get_client().xinfo_groups(cfg.job_stream)
+    return any(g["name"] == cfg.consumer_group and g["pending"] == 0 and g.get("lag") == 0
+               for g in groups)
 
 
 def _pending(incident_id: str) -> int:
-    """How many messages for this incident are still unacknowledged.
+    cfg = get_settings()
+    client = bus.get_client()
+    pending = client.xpending_range(cfg.job_stream, cfg.consumer_group, "-", "+", 100)
+    count = 0
+    for entry in pending:
+        key = entry["message_id"]
+        for _, fields in client.xrange(cfg.job_stream, min=key, max=key):
+            if fields.get("incident_id") == incident_id:
+                count += 1
+    return count
 
-    Two different identifiers are in play, and conflating them makes this
-    check silently report zero:
-
-    * the **outbox id** is a UUID, and it travels in the message *fields*.
-      It is the worker's deduplication key.
-    * the **stream message id** is generated by Redis, and it is what the
-      group's pending list contains.
-
-    So the stream id has to be looked up from the outbox id first.
-    """
-    from nexus import db as database
-
-    try:
-        with database.connection() as conn:
-            rows = database.fetch_all(
-                conn, "SELECT id FROM outbox WHERE aggregate_id = %s", (incident_id,)
-            )
-    except Exception:
-        return 0
-
-    if not rows:
-        return 0
-    outbox_ids = {str(row["id"]) for row in rows}
-
-    try:
-        client = bus.get_client()
-        entries = client.xpending_range("nexus:jobs", "nexus-investigators", "-", "+", 1000)
-        pending_stream_ids = {entry.get("message_id") for entry in entries}
-
-        stream_ids = set()
-        for _message_id, fields in client.xrange("nexus:jobs"):
-            if str(fields.get("id")) in outbox_ids:
-                stream_ids.add(_message_id)
-    except Exception:
-        return 0
-
-    return len(stream_ids & pending_stream_ids)
-
-
-# ---------------------------------------------------------------------------
-# Scenarios
-# ---------------------------------------------------------------------------
 
 def scenario_duplicate_event_delivery() -> dict[str, Any]:
     """Deliver the same event twice. Only one investigation may result."""
@@ -198,8 +128,9 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
 
     # The standing worker must not take the message, or the scenario would
     # be testing the background worker rather than the duplicate.
-    _compose("stop", "worker")
-    try:
+    with _stopped("worker"):
+        if not _stream_idle():
+            return {"scenario": "duplicate-event-delivery", "error": "job stream is busy", "passed": False}
         incident_id = _new_incident()
         relay = OutboxRelay()
         relay.publish_batch()
@@ -211,7 +142,7 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
         deadline = time.time() + 20
         while time.time() < deadline and message is None:
             for message_id, fields in bus.read_new(
-                worker.stream, worker.group, worker.name, count=10, block_ms=300
+                worker.stream, worker.group, worker.name, count=1, block_ms=300
             ):
                 if fields.get("incident_id") == incident_id:
                     message = (message_id, fields)
@@ -225,21 +156,23 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
         message_id, fields = message
 
         # Deliver it a second time, exactly as a relay would after a crash.
-        worker.process(message_id, fields)
+        first = worker.process(message_id, fields)
         after_first = _counts(incident_id)
 
-        worker.process(message_id, fields)
+        second = worker.process(message_id, fields)
+        if first and second:
+            bus.acknowledge(worker.stream, worker.group, message_id, worker.settings)
         after_second = _counts(incident_id)
 
         checks.append({
             "name": "the incident was investigated once",
-            "passed": after_first["diagnoses"] == 1,
+            "passed": first and after_first["diagnoses"] == 1,
             "observed": after_first["diagnoses"],
             "expected": 1,
         })
         checks.append({
             "name": "the duplicate did not produce a second diagnosis",
-            "passed": after_second["diagnoses"] == after_first["diagnoses"],
+            "passed": second and after_second["diagnoses"] == after_first["diagnoses"],
             "observed": after_second["diagnoses"],
             "expected": after_first["diagnoses"],
         })
@@ -257,8 +190,6 @@ def scenario_duplicate_event_delivery() -> dict[str, Any]:
             "checks": checks,
             "passed": all(c["passed"] for c in checks),
         }
-    finally:
-        _compose("up", "-d", "worker")
 
 
 def scenario_stale_worker_overwrite() -> dict[str, Any]:
@@ -334,7 +265,7 @@ def scenario_stale_worker_overwrite() -> dict[str, Any]:
     }
 
 
-def _run_victim(incident_id: str, crash_mode: str) -> str:
+def _run_victim(crash_mode: str) -> int:
     """Run a worker that crashes on purpose.
 
     `crash_mode` is `after_read` (it dies having read the job but before
@@ -360,231 +291,72 @@ def _run_victim(incident_id: str, crash_mode: str) -> str:
         encoding="utf-8", errors="replace", timeout=300,
     )
     log.info("victim worker (%s) exited with %s", crash_mode, result.returncode)
-    return (result.stdout or "") + (result.stderr or "")
+    return result.returncode
 
 
-def _rescuer(incident_id: str, wait_for_idle: float = 3.0) -> dict[str, Any]:
-    """Another worker takes the abandoned job over.
-
-    The idle timeout has to elapse first: a message is only reclaimable
-    once it has been unacknowledged for longer than the timeout. Claiming
-    it immediately would be claiming a job that a live worker might still
-    be working on.
-    """
-    import dataclasses
+def _rescue(incident_id: str) -> bool:
+    """Reclaim the abandoned job and acknowledge it only after successful processing."""
+    from dataclasses import replace
 
     from .worker import InvestigationWorker
 
-    settings = dataclasses.replace(
-        _settings(), claim_idle_ms=int(wait_for_idle * 1000)
-    )
-    worker = InvestigationWorker(name="chaos-rescuer", settings=settings)
+    worker = InvestigationWorker(name="chaos-rescuer", settings=replace(get_settings(), claim_idle_ms=3000))
     worker.ensure_group()
-
-    reclaimed = 0
-    processed = 0
-    deadline = time.time() + 90
-
-    while time.time() < deadline:
-        messages = worker.reclaim_stale()
-        if messages:
-            reclaimed += len(messages)
-        else:
-            messages = bus.read_new(
-                worker.stream, worker.group, worker.name, count=10, block_ms=500
-            )
-
-        for message_id, fields in messages:
-            if fields.get("incident_id") != incident_id:
-                continue
-            worker.process(message_id, fields)
-            bus.acknowledge(worker.stream, worker.group, message_id, worker.settings)
-            processed += 1
-
-        if processed and _pending(incident_id) == 0:
-            break
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        for message_id, fields in worker.reclaim_stale():
+            if fields.get("incident_id") == incident_id:
+                if not worker.process(message_id, fields):
+                    return False
+                return bus.acknowledge(worker.stream, worker.group, message_id, worker.settings) == 1
         time.sleep(0.5)
-
-    return {"reclaimed": reclaimed, "processed": processed}
-
-
-def _settings():
-    from .config import get_settings
-
-    return get_settings()
+    return False
 
 
-def _prepare(incident_id: str) -> None:
-    """Publish the incident's job.
-
-    The stream must be drained **before** the incident is created. The
-    relay runs continuously, so between creating the incident and draining
-    the stream the relay will have published the target's job — and the
-    drain would then read and acknowledge it, discarding the very job the
-    scenario is about.
-    """
+def _worker_crash(mode: str) -> dict[str, Any]:
     from .relay import OutboxRelay
 
-    OutboxRelay().publish_batch()
-    time.sleep(0.5)
+    scenario = "worker-crash-" + mode.replace("_", "-")
+    with _stopped("worker"):
+        if not _stream_idle():
+            return {"scenario": scenario, "error": "job stream is busy", "passed": False}
+
+        incident_id = _new_incident()
+        OutboxRelay().publish_batch()
+        exit_code = _run_victim(mode)
+        pending = _pending(incident_id)
+        before = _counts(incident_id)["diagnoses"]
+        rescued = _rescue(incident_id) if pending else False
+        after = _counts(incident_id)["diagnoses"]
+        remaining = _pending(incident_id)
+
+    observations = [
+        ("worker exited at the requested crash point", exit_code, 9),
+        ("job pending after crash", pending, 1),
+        ("diagnoses before recovery", before, 1 if mode == "after_persist" else 0),
+        ("rescuer reclaimed and acknowledged the job", rescued, True),
+        ("diagnoses after recovery", after, 1),
+        ("jobs still pending", remaining, 0),
+    ]
+    checks = [
+        {"name": name, "observed": observed, "expected": expected, "passed": observed == expected}
+        for name, observed, expected in observations
+    ]
+    return {
+        "scenario": scenario,
+        "injected": "worker terminated " + mode.replace("_", " ") + " before acknowledgement",
+        "incident_id": incident_id,
+        "checks": checks,
+        "passed": all(check["passed"] for check in checks),
+    }
 
 
 def scenario_worker_crash_after_read() -> dict[str, Any]:
-    """Kill a worker between reading a job and doing any work on it.
-
-    This is the headline demonstration: the job must be recoverable by
-    another worker, and the work must actually get done exactly once.
-    """
-    checks: list[dict[str, Any]] = []
-
-    _compose("stop", "worker")
-    try:
-        # Drain first: the relay runs continuously, so the target's job must
-        # not exist yet when the stream is cleared.
-        drained = _drain_stream()
-
-        incident_id = _new_incident()
-        if not incident_id:
-            return {"scenario": "worker-crash-after-read",
-                    "error": "could not create an incident", "checks": checks, "passed": False}
-
-        checks.append({
-            "name": "the job stream was drained before the incident was raised",
-            "passed": True,
-            "observed": drained,
-            "expected": "a drained stream",
-        })
-
-        _prepare(incident_id)
-
-        _run_victim(incident_id, "after_read")
-
-        pending = _pending(incident_id)
-        checks.append({
-            "name": "the crashed worker left the job unacknowledged",
-            "passed": pending >= 1,
-            "observed": pending,
-            "expected": ">= 1",
-        })
-
-        before = _counts(incident_id)
-        checks.append({
-            "name": "the job was not investigated by the crashed worker",
-            "passed": before["diagnoses"] == 0,
-            "observed": before["diagnoses"],
-            "expected": 0,
-        })
-
-        rescue = _rescuer(incident_id)
-        after = _counts(incident_id)
-
-        checks.append({
-            "name": "another worker reclaimed the abandoned job",
-            "passed": rescue["reclaimed"] >= 1,
-            "observed": rescue["reclaimed"],
-            "expected": ">= 1",
-        })
-        checks.append({
-            "name": "the recovered job was investigated exactly once",
-            "passed": after["diagnoses"] == 1,
-            "observed": after["diagnoses"],
-            "expected": 1,
-        })
-        checks.append({
-            "name": "the job was acknowledged after recovery",
-            "passed": _pending(incident_id) == 0,
-            "observed": _pending(incident_id),
-            "expected": 0,
-        })
-
-        return {
-            "scenario": "worker-crash-after-read",
-            "injected": "the worker was killed after reading the job but before investigating it",
-            "incident_id": incident_id,
-            "checks": checks,
-            "passed": all(c["passed"] for c in checks),
-        }
-    finally:
-        _compose("up", "-d", "worker")
+    return _worker_crash("after_read")
 
 
 def scenario_worker_crash_after_persist() -> dict[str, Any]:
-    """Kill a worker between persisting the result and acknowledging the job.
-
-    The result is already durable, but the job is still unacknowledged, so
-    it will be redelivered. The recovery must be a **no-op**: the work was
-    already done, and doing it again must not produce a second
-    investigation.
-    """
-    checks: list[dict[str, Any]] = []
-
-    _compose("stop", "worker")
-    try:
-        drained = _drain_stream()
-
-        incident_id = _new_incident()
-        if not incident_id:
-            return {"scenario": "worker-crash-after-persist",
-                    "error": "could not create an incident", "checks": checks, "passed": False}
-
-        checks.append({
-            "name": "the job stream was drained before the incident was raised",
-            "passed": True,
-            "observed": drained,
-            "expected": "a drained stream",
-        })
-
-        _prepare(incident_id)
-
-        _run_victim(incident_id, "after_persist")
-
-        pending = _pending(incident_id)
-        checks.append({
-            "name": "the crashed worker left the job unacknowledged",
-            "passed": pending >= 1,
-            "observed": pending,
-            "expected": ">= 1",
-        })
-
-        before = _counts(incident_id)
-        checks.append({
-            "name": "the result was already durable before the crash",
-            "passed": before["diagnoses"] == 1,
-            "observed": before["diagnoses"],
-            "expected": 1,
-        })
-
-        rescue = _rescuer(incident_id)
-        after = _counts(incident_id)
-
-        checks.append({
-            "name": "the redelivered job was reclaimed",
-            "passed": rescue["reclaimed"] >= 1,
-            "observed": rescue["reclaimed"],
-            "expected": ">= 1",
-        })
-        checks.append({
-            "name": "the redelivery did not produce a second investigation",
-            "passed": after["diagnoses"] == 1,
-            "observed": after["diagnoses"],
-            "expected": 1,
-        })
-        checks.append({
-            "name": "the job was acknowledged after recovery",
-            "passed": _pending(incident_id) == 0,
-            "observed": _pending(incident_id),
-            "expected": 0,
-        })
-
-        return {
-            "scenario": "worker-crash-after-persist",
-            "injected": "the worker was killed after persisting the result but before acknowledging the job",
-            "incident_id": incident_id,
-            "checks": checks,
-            "passed": all(c["passed"] for c in checks),
-        }
-    finally:
-        _compose("up", "-d", "worker")
+    return _worker_crash("after_persist")
 
 
 def scenario_redis_outage() -> dict[str, Any]:
@@ -593,70 +365,64 @@ def scenario_redis_outage() -> dict[str, Any]:
 
     # Stop the standing relay as well: otherwise it races the scenario for
     # the outbox row, and the check becomes a coin toss.
-    _compose("stop", "relay")
-    incident_id = _new_incident()
-    _compose("stop", "redis")
-    try:
-        from .relay import OutboxRelay
-
-        relay = OutboxRelay()
-        relay.publish_batch()  # must fail cleanly, not lose the row
-
-        with db.connection() as conn:
-            row = db.fetch_one(
-                conn,
-                "SELECT published_at, attempts, last_error FROM outbox WHERE aggregate_id = %s",
-                (incident_id,),
-            )
-
-        checks.append({
-            "name": "the unpublished event was not lost",
-            "passed": row is not None,
-            "observed": row is not None,
-            "expected": True,
-        })
-        checks.append({
-            "name": "the failure was recorded rather than swallowed",
-            "passed": bool(row and (row["last_error"] or row["attempts"])),
-            "observed": (row["attempts"], row["last_error"]) if row else None,
-            "expected": "an attempt count or an error message",
-        })
-        checks.append({
-            "name": "the event was not published while Redis was down",
-            "passed": bool(row and row["published_at"] is None),
-            "observed": row["published_at"] if row else None,
-            "expected": None,
-        })
-    finally:
-        _compose("up", "-d", "redis")
-        time.sleep(4)
-
-    # After the recovery the event must still be publishable.
     from .relay import OutboxRelay
 
-    deadline = time.time() + 30
-    published = None
-    while time.time() < deadline:
-        OutboxRelay().publish_batch()
-        with db.connection() as conn:
-            row = db.fetch_one(
-                conn,
-                "SELECT published_at FROM outbox WHERE aggregate_id = %s",
-                (incident_id,),
-            )
-        published = row["published_at"] if row else None
-        if published:
-            break
-        time.sleep(1.0)
+    with _stopped("relay"):
+        incident_id = _new_incident()
+        with _stopped("redis"):
+            relay = OutboxRelay()
+            relay.publish_batch()  # The outbox must retain the row.
 
-    checks.append({
-        "name": "the event was published once Redis came back",
-        "passed": bool(published),
-        "observed": published,
-        "expected": "a publication timestamp",
-    })
+            with db.connection() as conn:
+                row = db.fetch_one(
+                    conn,
+                    "SELECT published_at, attempts, last_error FROM outbox WHERE aggregate_id = %s",
+                    (incident_id,),
+                )
 
-    _compose("up", "-d", "relay")
+            checks.append({
+                "name": "the unpublished event was not lost",
+                "passed": row is not None,
+                "observed": row is not None,
+                "expected": True,
+            })
+            checks.append({
+                "name": "the failure was recorded rather than swallowed",
+                "passed": bool(row and (row["last_error"] or row["attempts"])),
+                "observed": (row["attempts"], row["last_error"]) if row else None,
+                "expected": "an attempt count or an error message",
+            })
+            checks.append({
+                "name": "the event was not published while Redis was down",
+                "passed": bool(row and row["published_at"] is None),
+                "observed": row["published_at"] if row else None,
+                "expected": None,
+            })
+        time.sleep(4)
+
+        # After the recovery the event must still be publishable.
+
+        deadline = time.time() + 30
+        published = None
+        while time.time() < deadline:
+            relay.publish_batch()
+            with db.connection() as conn:
+                row = db.fetch_one(
+                    conn,
+                    "SELECT published_at FROM outbox WHERE aggregate_id = %s",
+                    (incident_id,),
+                )
+            published = row["published_at"] if row else None
+            if published:
+                break
+            time.sleep(1.0)
+
+        checks.append({
+            "name": "the event was published once Redis came back",
+            "passed": bool(published),
+            "observed": published,
+            "expected": "a publication timestamp",
+        })
 
     return {
         "scenario": "redis-outage-during-investigation",
@@ -669,46 +435,40 @@ def scenario_redis_outage() -> dict[str, Any]:
 
 def scenario_postgres_outage() -> dict[str, Any]:
     """PostgreSQL is unavailable while a result is being written."""
-    checks: list[dict[str, Any]] = []
+    from psycopg import OperationalError
+    from psycopg_pool import PoolTimeout
 
-    incident_id = _new_incident()
-    _compose("stop", "postgres")
-    try:
-        from .worker import InvestigationWorker
+    from .worker import InvestigationWorker
 
+    checks = []
+    # A background diagnosis would invalidate the partial-write check.
+    with _stopped("worker"):
+        incident_id = _new_incident()
         worker = InvestigationWorker(name="chaos-pg-outage")
-        # The write must fail cleanly, not half-apply.
-        try:
-            worker.persist(incident_id, f"chaos-{uuid.uuid4().hex}", 0, {
-                "outcome": "diagnosed", "root_cause": "redis", "confidence": 0.5,
-                "candidates": {"redis": 0.5}, "evidence": [], "notes": [],
-            })
-            failed_cleanly = False
-        except Exception:
-            failed_cleanly = True
+        with _stopped("postgres"):
+            try:
+                worker.persist(incident_id, f"chaos-{uuid.uuid4().hex}", 0, {
+                    "outcome": "diagnosed", "root_cause": "redis", "confidence": 0.5,
+                    "candidates": {"redis": 0.5}, "evidence": [], "notes": [],
+                })
+                failed_cleanly = False
+            except (OperationalError, PoolTimeout):
+                failed_cleanly = True
 
-        checks.append({
-            "name": "the write failed cleanly rather than half-applying",
-            "passed": failed_cleanly,
-            "observed": failed_cleanly,
-            "expected": True,
-        })
-    finally:
-        _compose("up", "-d", "postgres")
         time.sleep(8)
-        # The pool's connections point at a server that no longer exists.
-        from nexus import db as database
+        db.reset_pool()
+        diagnoses = _counts(incident_id)["diagnoses"]
 
-        database.reset_pool()
-
-    with db.connection() as conn:
-        row = db.fetch_one(
-            conn, "SELECT count(*) AS n FROM diagnoses WHERE incident_id = %s", (incident_id,)
-        )
+    checks.append({
+        "name": "the database connection failed during the write",
+        "passed": failed_cleanly,
+        "observed": failed_cleanly,
+        "expected": True,
+    })
     checks.append({
         "name": "no partial diagnosis was left behind",
-        "passed": row["n"] == 0,
-        "observed": row["n"],
+        "passed": diagnoses == 0,
+        "observed": diagnoses,
         "expected": 0,
     })
 
@@ -719,15 +479,6 @@ def scenario_postgres_outage() -> dict[str, Any]:
         "checks": checks,
         "passed": all(c["passed"] for c in checks),
     }
-
-
-def _compose_env() -> dict[str, str]:
-    import os
-
-    env = dict(os.environ)
-    env.setdefault("NEXUS_DATABASE_URL", "postgresql://nexus:nexus@localhost:5434/nexus")
-    env.setdefault("NEXUS_REDIS_URL", "redis://localhost:6380/0")
-    return env
 
 
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {

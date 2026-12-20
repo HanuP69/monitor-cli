@@ -3,12 +3,7 @@
 -- ============================================================================
 -- ADR 0001: PostgreSQL is the single source of truth for durable state.
 --
--- Apply with:  python -m nexus.db migrate
---
--- The schema is idempotent. The pgvector-dependent objects are wrapped in
--- markers so the schema can be applied to a plain PostgreSQL instance (the
--- vector objects are then skipped and recorded as degraded, see
--- `nexus.db.vector_available`).
+-- Apply with nexus migrate. All statements are idempotent.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -318,7 +313,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS metric_samples_bucket_idx
     ON metric_samples (service, metric, bucket);
 
 -- ---------------------------------------------------------------------------
--- Knowledge base (ADR 0001: pgvector replaces Qdrant)
+-- Runbooks and postmortems use PostgreSQL full-text search.
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS knowledge_docs (
@@ -339,20 +334,6 @@ CREATE INDEX IF NOT EXISTS knowledge_docs_type_idx ON knowledge_docs (doc_type);
 CREATE INDEX IF NOT EXISTS knowledge_docs_fts_idx
     ON knowledge_docs
     USING GIN (to_tsvector('english', content));
-
--- +nexus:vector-begin
--- pgvector. If the extension is unavailable these statements are skipped and
--- the deployment is recorded as running without semantic retrieval — the
--- system must still detect and diagnose (README: the architectural
--- principle).
-ALTER TABLE knowledge_docs
-    ADD COLUMN IF NOT EXISTS embedding vector(384);
-
-CREATE INDEX IF NOT EXISTS knowledge_docs_vec_idx
-    ON knowledge_docs
-    USING hnsw (embedding vector_cosine_ops);
-
--- +nexus:vector-end
 
 -- ---------------------------------------------------------------------------
 -- Schema metadata

@@ -14,7 +14,7 @@ consequences — including the consequences we do not like.
 | [0006](0006-pure-math-engine.md) | The diagnosis engine is a pure Python package | Accepted | Phase 5 |
 | [0007](0007-tracing-substrate.md) | W3C traceparent propagation with a Postgres spans table | Accepted | Phase 2 |
 | [0008](0008-typed-action-catalogue.md) | Typed action catalogue; no arbitrary command execution | Accepted | Phase 6 |
-| [0009](0009-fault-catalogue.md) | The fault catalogue is data, with machine-checkable ground truth | Accepted | Phase 7 |
+| [0009](0009-fault-catalogue.md) | The fault catalogue is data, with machine-checkable ground truth | Superseded | Phase 7 |
 | [0010](0010-single-language-stack.md) | One language: FastAPI + Postgres replaces the Node gateway, Typer replaces the Node CLI | Accepted | Phase 1 |
 
 ## Format

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -62,14 +61,8 @@ def _schema_dir() -> Path:
 
 SCHEMA_VERSION = "0001_initial"
 
-_VECTOR_BLOCK = re.compile(
-    r"-- \+nexus:vector-begin.*?-- \+nexus:vector-end",
-    re.DOTALL,
-)
-
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
-_vector_state: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -165,39 +158,8 @@ def execute(conn: psycopg.Connection, sql: str, params: Sequence[Any] | dict | N
 # ---------------------------------------------------------------------------
 
 def vector_available(conn: psycopg.Connection) -> bool:
-    """Whether pgvector is usable in this database.
-
-    When it is not, the deployment still works: full-text retrieval remains
-    available and semantic retrieval is degraded. That is the architectural
-    principle from the README, and it is enforced here rather than asserted.
-    """
-    global _vector_state
-    if _vector_state is not None:
-        return _vector_state
-
-    row = fetch_one(
-        conn,
-        "SELECT 1 AS ok FROM pg_available_extensions WHERE name = 'vector'",
-    )
-    if row is None:
-        _vector_state = False
-        return False
-
-    try:
-        execute(conn, "CREATE EXTENSION IF NOT EXISTS vector")
-        _vector_state = True
-    except psycopg.Error as exc:  # pragma: no cover - depends on server build
-        log.warning("pgvector present but could not be enabled: %s", exc)
-        _vector_state = False
-    return _vector_state
-
-
-def render_schema(conn: psycopg.Connection) -> tuple[str, bool]:
-    """Return the schema SQL to apply, and whether pgvector is in play."""
-    raw = (_schema_dir() / "schema.sql").read_text(encoding="utf-8")
-    if vector_available(conn):
-        return raw, True
-    return _VECTOR_BLOCK.sub("-- pgvector unavailable: vector objects skipped.", raw), False
+    """Report existing installations for older clients without changing the database."""
+    return bool(fetch_one(conn, "SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
 
 
 # A fixed advisory-lock key. Two migrators running at once would otherwise
@@ -224,8 +186,7 @@ def migrate(settings: Settings | None = None) -> dict:
         try:
             with conn.transaction():
                 has_vector = vector_available(conn)
-                sql, _ = render_schema(conn)
-                conn.execute(sql)
+                conn.execute((_schema_dir() / "schema.sql").read_text(encoding="utf-8"))
 
                 execute(
                     conn,
@@ -257,11 +218,6 @@ def migrate(settings: Settings | None = None) -> dict:
 
     log.info("schema applied (pgvector=%s, migrations=%s)", has_vector, applied)
     return {"version": SCHEMA_VERSION, "pgvector": has_vector, "migrations": applied}
-
-
-def applied_migrations(conn: psycopg.Connection) -> list[str]:
-    rows = fetch_all(conn, "SELECT version FROM schema_migrations ORDER BY version")
-    return [r["version"] for r in rows]
 
 
 def health(conn: psycopg.Connection) -> dict:

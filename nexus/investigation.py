@@ -37,8 +37,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import db
-from .evidence.models import Collected, EvidenceItem
-from .evidence.provider import EvidenceProvider
+from .evidence import Collected, EvidenceItem
 from .topology import RegistryTopology, TopologyProvider
 
 log = logging.getLogger(__name__)
@@ -56,12 +55,6 @@ WIDE_LOOKAHEAD_SECONDS = 120
 # How many trace spans to report as candidate trigger requests.
 MAX_TRACE_EVIDENCE = 5
 MAX_TRACE_EVIDENCE_WIDE = 20
-
-
-# `EvidenceItem` and `Collected` are defined in `nexus.evidence.models` and
-# imported above. They are re-exported here so that existing imports
-# (`from nexus.investigation import EvidenceItem`) keep working, and so the
-# evidence-provider interface and the collector share one shape.
 
 
 def _as_datetime(value) -> datetime:
@@ -304,51 +297,6 @@ def collect_trace_evidence(conn, services: list[str], around: datetime,
 
 
 # ---------------------------------------------------------------------------
-# The fixture evidence provider
-# ---------------------------------------------------------------------------
-
-class FixtureEvidenceProvider:
-    """The fixture stack's evidence provider.
-
-    Reads metrics from `metric_samples` and traces from `spans` — the
-    tables the workload fixtures write. Logs are not collected from a
-    table; they arrive with the incident. A production deployment swaps
-    this for `PrometheusEvidence` / `LokiEvidence`.
-    """
-
-    provenance = "fixture"
-
-    def collect_metrics(
-        self,
-        conn,
-        pairs,
-        around: datetime,
-        lookbehind: int,
-    ) -> list[EvidenceItem]:
-        return collect_metric_series_evidence(conn, list(pairs), around, lookbehind)
-
-    def collect_traces(
-        self,
-        conn,
-        services,
-        around: datetime,
-        *,
-        wide: bool = False,
-    ) -> list[EvidenceItem]:
-        return collect_trace_evidence(conn, list(services), around, wide=wide)
-
-    def collect_logs(
-        self,
-        conn,
-        services,
-        around: datetime,
-        *,
-        wide: bool = False,
-    ) -> list[EvidenceItem]:
-        return []
-
-
-# ---------------------------------------------------------------------------
 # One collection round
 # ---------------------------------------------------------------------------
 
@@ -358,14 +306,10 @@ def collect(
     wider: bool = False,
     round_number: int = 1,
     topology_provider: TopologyProvider | None = None,
-    evidence_provider: EvidenceProvider | None = None,
 ) -> Collected:
     """Gather one round of evidence for an incident.
 
-    Both the topology source and the evidence source are injectable. When
-    they are not given, the service registry and the fixture tables are
-    used — the local default. Passing a different pair is all that is
-    required to point the collector at another pipeline.
+    Read telemetry from PostgreSQL and use the registry topology by default.
     """
     incident_id = incident["id"]
     service = incident["service"]
@@ -380,7 +324,6 @@ def collect(
 
     with db.connection() as conn:
         topology = topology_provider or RegistryTopology(conn)
-        evidence_source = evidence_provider or FixtureEvidenceProvider()
 
         result.symptoms.extend(collect_symptom_evidence(conn, incident_id))
         result.evidence.extend(collect_topology_evidence(topology, service))
@@ -388,7 +331,7 @@ def collect(
         # A symptom's metric usually belongs to a different service from the
         # one that reported it: `redis_latency` belongs to redis, not to the
         # payment service that surfaced it.
-        result.metric_pairs = sorted({
+        metric_pairs = sorted({
             (
                 str(item.payload.get("service") or item.payload.get("target") or service),
                 str(item.payload.get("metric")),
@@ -399,7 +342,7 @@ def collect(
 
         lookbehind = WIDE_LOOKBEHIND_SECONDS if wider else LOOKBEHIND_SECONDS
         result.evidence.extend(
-            evidence_source.collect_metrics(conn, result.metric_pairs, detected_at, lookbehind)
+            collect_metric_series_evidence(conn, metric_pairs, detected_at, lookbehind)
         )
 
         # The affected component and everything it depends on: the failure
@@ -409,13 +352,8 @@ def collect(
             if item.kind == "dependency":
                 for dependency in item.payload.get("dependencies", []) or []:
                     affected.add(dependency)
-        result.affected = sorted(affected)
-
         result.evidence.extend(
-            evidence_source.collect_traces(conn, result.affected, detected_at, wide=wider)
-        )
-        result.evidence.extend(
-            evidence_source.collect_logs(conn, result.affected, detected_at, wide=wider)
+            collect_trace_evidence(conn, sorted(affected), detected_at, wide=wider)
         )
 
         # The graph itself comes from the provider, not from a file. A

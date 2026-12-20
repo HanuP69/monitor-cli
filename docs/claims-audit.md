@@ -6,6 +6,10 @@ labelled with its provenance. Claims that cannot be substantiated are marked
 **UNVERIFIED** and are not allowed to appear in the README, the CLI output, or
 the final benchmark report until they are either measured or removed.
 
+The file references below describe the historical baseline. The executable
+replay retains its graph, agents, schemas and math module. The retired HTTP
+server, vector store and noisy evaluation scripts are no longer shipped.
+
 ## Provenance labels
 
 | Label | Meaning |

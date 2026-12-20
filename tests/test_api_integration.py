@@ -19,8 +19,6 @@ The guarantees verified here are the ones the whole redesign rests on:
 
 from __future__ import annotations
 
-import json
-import os
 import uuid
 from pathlib import Path
 

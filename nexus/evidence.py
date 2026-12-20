@@ -1,14 +1,4 @@
-"""The evidence transport shape.
-
-`EvidenceItem` is one observation with enough provenance to be audited:
-which component produced it, when, what it measured, and against what
-baseline. `Collected` is everything one collection round produced.
-
-These were defined inside `nexus/investigation.py`; they live here now so
-that an evidence *provider* can return them without importing the
-collector, and so that a future non-fixture provider can be typed against
-the same shape.
-"""
+"""An observation and a single round of incident evidence."""
 
 from __future__ import annotations
 
@@ -52,10 +42,4 @@ class Collected:
     symptoms: list[EvidenceItem] = field(default_factory=list)
     evidence: list[EvidenceItem] = field(default_factory=list)
     topology: dict[str, list[str]] = field(default_factory=dict)
-    metric_pairs: list[tuple[str, str]] = field(default_factory=list)
-    affected: list[str] = field(default_factory=list)
     round: int = 1
-
-    @property
-    def all_evidence(self) -> list[EvidenceItem]:
-        return self.symptoms + self.evidence

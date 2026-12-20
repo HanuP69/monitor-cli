@@ -118,12 +118,6 @@ class Topology:
             thresholds=raw.get("thresholds", {}),
         )
 
-    def adjacency(self) -> dict[str, list[str]]:
-        graph: dict[str, list[str]] = {n.id: [] for n in self.nodes}
-        for src, dst in self.edges:
-            graph.setdefault(src, []).append(dst)
-        return graph
-
 
 # ---------------------------------------------------------------------------
 # Probing

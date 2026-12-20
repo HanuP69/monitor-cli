@@ -1,47 +1,8 @@
-"""The investigation workflow.
+"""Checkpointed incident investigation, keyed by incident ID.
 
-A LangGraph graph, checkpointed in PostgreSQL (ADR 0004).
-
-## Why a graph and not a function
-
-Three reasons, and they are the reason this project uses LangGraph at all:
-
-1. **It branches.** The investigation has three genuinely different
-   outcomes, and they are not variations of one another:
-   * the evidence is ambiguous → gather more evidence and look again;
-   * there is no runbook for the cause → report the knowledge gap;
-   * the cause is clear and actionable → propose a typed action.
-2. **It resumes.** The workflow is checkpointed, so a worker that dies
-   mid-investigation resumes from the last checkpoint instead of starting
-   the investigation again. Re-running would re-gather evidence, re-propose
-   an action, and — the important part — could execute a remediation twice.
-3. **It suspends.** The human-approval branch is a genuine suspension
-   point: the workflow waits, for as long as it takes, with its state
-   durably recorded.
-
-## Where the state lives
-
-**Two places, deliberately (ADR 0004).**
-
-| Question | Answered by |
-| --- | --- |
-| "Which node is the workflow on?" | The LangGraph checkpointer |
-| "How many evidence rounds have we done?" | The LangGraph checkpointer |
-| "Is this incident resolved?" | `incidents.status` |
-| "What did we conclude?" | `diagnoses` |
-| "Has the remediation already run?" | `actions` |
-| "Has a human approved this?" | `approvals` |
-
-The graph state carries only what is needed to resume execution. It never
-carries incident status, and it never carries the source of truth for
-anything that must survive an audit.
-
-## The thread id is the incident id
-
-The graph is keyed by `thread_id = incident_id`. A second investigation of
-the same incident therefore continues the first one rather than starting a
-parallel one — which is what makes "resume, don't restart" true rather
-than aspirational.
+Only the Bayesian engine ranks causes. A close call gets one wider trace
+window for the operator. A clear diagnosis needs a runbook before it can
+produce a proposal. Approval and execution are separate from this graph.
 """
 
 from __future__ import annotations
@@ -52,18 +13,14 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from nexus_core.engine import ABSTAIN_MARGIN
+
 from . import actions as action_catalogue
 from . import diagnosis, knowledge
+from .explain import explain
 from .investigation import collect
 
 log = logging.getLogger(__name__)
-
-# The gap between the top two hypotheses below which the evidence is
-# treated as ambiguous.
-AMBIGUITY_MARGIN = 0.15
-
-# How many evidence rounds before giving up on separating the candidates.
-MAX_ROUNDS = 3
 
 
 class InvestigationState(TypedDict, total=False):
@@ -71,28 +28,20 @@ class InvestigationState(TypedDict, total=False):
 
     incident_id: str
     service: str
-    detected_at: str
     symptoms: list[dict[str, Any]]
     topology: dict[str, list[str]]
-    metric_pairs: list[list[str]]
-    affected: list[str]
-
-    # Accumulated across rounds.
-    evidence: Annotated[list[dict[str, Any]], operator.add]
+    evidence: list[dict[str, Any]]
     notes: Annotated[list[str], operator.add]
 
     round: int
     candidates: dict[str, float]
-    math_candidates: dict[str, float] | None
+    priors: dict[str, float]
     root_cause: str | None
     confidence: float | None
     margin: float | None
     abstained: bool
     abstain_reason: str | None
     outcome: str
-    disagreement: bool
-    judge_verdict: dict[str, Any] | None
-    critic_verdict: dict[str, Any] | None
     knowledge_gap: dict[str, Any] | None
     proposed_action: dict[str, Any] | None
     needs_approval: bool
@@ -123,11 +72,8 @@ def node_collect(state: InvestigationState) -> dict[str, Any]:
 
     return {
         "service": collected.service,
-        "detected_at": collected.detected_at.isoformat(),
         "symptoms": [item.as_row() for item in collected.symptoms],
         "topology": collected.topology,
-        "metric_pairs": [list(pair) for pair in collected.metric_pairs],
-        "affected": collected.affected,
         "evidence": [item.as_row() for item in collected.evidence],
         "round": 1,
     }
@@ -153,8 +99,8 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
 
     logs = [
         str(item.get("payload", {}).get("message", ""))
-        for item in state.get("evidence", [])
-        if item.get("kind") == "log"
+        for item in state.get("symptoms", [])
+        if item.get("kind") == "log" and item.get("payload", {}).get("message")
     ]
 
     # --- grounding -------------------------------------------------------
@@ -180,22 +126,16 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
             "notes": [f"diagnosis failed: {exc}"],
         }
 
-    candidates = verdict.get("candidates", {}) or {}
-    ordered = sorted(candidates.values(), reverse=True)
-    margin = round(ordered[0] - ordered[1], 6) if len(ordered) >= 2 else None
-
-    math_candidates = dict(candidates)
-
+    margin = verdict["margin"]
     update: dict[str, Any] = {
-        "candidates": candidates,
-        "math_candidates": math_candidates,
-        "root_cause": verdict.get("rootCause"),
-        "confidence": verdict.get("confidence"),
+        "candidates": verdict["candidates"],
+        "priors": verdict["priors"],
+        "root_cause": verdict["rootCause"],
+        "confidence": verdict["confidence"],
         "margin": margin,
-        "abstained": bool(verdict.get("abstained")),
-        "abstain_reason": verdict.get("abstainReason"),
-        "disagreement": False,
-        "judge_verdict": None,
+        "abstained": verdict["abstained"],
+        "abstain_reason": verdict["abstainReason"],
+        "notes": [],
     }
 
     if retrieved:
@@ -204,149 +144,27 @@ def node_analyse(state: InvestigationState) -> dict[str, Any]:
             f"(signature metrics: {', '.join(signature) or 'none'})"
         ]
 
-    # --- LLM Judge + fusion ---------------------------------------------
-    # Controlled by NEXUS_JUDGE_MODE: off | shadow (default) | active.
-    from .config import get_settings
-
-    settings = get_settings()
-    mode = (settings.judge_mode or "shadow").lower()
-    alpha = float(settings.judge_alpha or 0.70)
-
-    if mode != "off" and not verdict.get("abstained"):
-        try:
-            from .agents.judge import judge as run_judge
-            from nexus_core.fusion import fuse as fuse_posteriors
-
-            jv = run_judge(
-                service=state["service"],
-                candidates=list(candidates.keys()),
-                math_candidates=math_candidates,
-                evidence=[
-                    {
-                        "component": item.get("payload", {}).get("service") or state["service"],
-                        "kind": item.get("kind"),
-                        "payload": item.get("payload", {}),
-                        "observed_value": item.get("observed_value"),
-                        "baseline_value": item.get("baseline_value"),
-                        "source": item.get("source"),
-                    }
-                    for item in state.get("evidence", [])
-                ] + [
-                    {
-                        "component": item.get("payload", {}).get("service") or state["service"],
-                        "kind": item.get("kind", "metric"),
-                        "payload": item.get("payload", {}),
-                        "observed_value": item.get("observed_value"),
-                        "baseline_value": item.get("baseline_value"),
-                        "source": item.get("source"),
-                    }
-                    for item in state.get("symptoms", [])
-                ],
-                topology=state.get("topology"),
-                signature_metrics=signature or None,
-            )
-            update["judge_verdict"] = jv.as_dict()
-
-            if jv.valid:
-                fused = fuse_posteriors(
-                    math_candidates,
-                    jv.candidates,
-                    alpha=alpha,
-                )
-                update["disagreement"] = bool(fused.disagreement)
-
-                if mode == "active":
-                    update["candidates"] = fused.candidates
-                    update["root_cause"] = fused.root_cause
-                    update["confidence"] = fused.confidence
-                    update["margin"] = fused.margin
-                    update["abstained"] = bool(fused.abstained)
-                    update["abstain_reason"] = fused.abstain_reason
-                else:
-                    # Shadow: keep the math's decision, but record what the
-                    # fusion *would* have done, so the gain is measurable.
-                    update["notes"] = (update.get("notes") or []) + [
-                        f"shadow: judge top={fused.llm_top} (p={fused.llm_top_posterior}), "
-                        f"fused root={fused.root_cause}, "
-                        f"disagreement={fused.disagreement}"
-                    ]
-            else:
-                update["notes"] = (update.get("notes") or []) + [
-                    f"judge invalid ({jv.error}); falling back to math-only"
-                ]
-        except Exception as exc:  # pragma: no cover - defensive
-            log.exception("the judge pass failed")
-            update["notes"] = (update.get("notes") or []) + [f"judge failed: {exc}"]
-
-    # Branch 1: the evidence does not separate the candidates.
-    margin = update["margin"]
-    if margin is not None and margin < AMBIGUITY_MARGIN and state.get("round", 1) < MAX_ROUNDS and not update["abstained"]:
-        update["outcome"] = "ambiguous"
-        update["notes"] = [
-            f"round {state.get('round', 1)}: margin {margin} is below "
-            f"{AMBIGUITY_MARGIN}; gathering more evidence"
-        ]
+    if verdict["abstained"]:
+        close_call = margin is not None and margin < ABSTAIN_MARGIN
+        update["outcome"] = "ambiguous" if close_call else "abstained"
+        update["notes"].append(f"the engine abstained: {verdict['abstainReason']}")
         return update
 
-    # Abstention.
-    if update["abstained"]:
-        update["outcome"] = "abstained"
-        update["abstain_reason"] = update["abstain_reason"]
-        update["notes"] = [f"the engine abstained: {update['abstain_reason']}"]
-        return update
-
-    # Critic pass when math and Judge disagree (active mode only matters for
-    # routing; in shadow mode we record but keep the math outcome).
-    if update.get("disagreement"):
-        try:
-            from .agents.critic import critic as run_critic
-
-            cv = run_critic(
-                math_candidates=math_candidates,
-                llm_candidates=(update.get("judge_verdict") or {}).get("candidates", {}),
-                judge_verdict=update.get("judge_verdict"),
-                evidence=state.get("evidence", []),
-                topology=state.get("topology"),
-            )
-            update["critic_verdict"] = cv.as_dict()
-            if cv.recommendation == "gather_more" and state.get("round", 1) < MAX_ROUNDS:
-                update["outcome"] = "ambiguous"
-                update["notes"] = [f"critic requested more evidence: {cv.rationale}"]
-                return update
-            if cv.recommendation == "abstain":
-                update["outcome"] = "abstained"
-                update["abstained"] = True
-                update["abstain_reason"] = "math/LLM disagreement could not be resolved"
-                update["notes"] = [f"critic: {cv.rationale}"]
-                return update
-        except Exception as exc:  # pragma: no cover - defensive
-            log.exception("the critic pass failed")
-            update["notes"] = (update.get("notes") or []) + [f"critic failed: {exc}"]
-
-    # Branch 2: the cause is clear, but nothing says how to handle it.
-    gap = knowledge.knowledge_gap(update["root_cause"], state["service"])
-    if gap:
-        update["outcome"] = "knowledge_gap"
-        update["knowledge_gap"] = gap
-        update["notes"] = [gap["reason"]]
-        return update
-
-    update["outcome"] = "diagnosed"
+    gap = knowledge.knowledge_gap(verdict["rootCause"], state["service"])
+    update["outcome"] = "knowledge_gap" if gap else "diagnosed"
+    update["knowledge_gap"] = gap
     return update
 
 
 def node_gather_more(state: InvestigationState) -> dict[str, Any]:
-    """Widen the search: a longer window, and more candidate requests."""
-    incident = _load_incident(state)
-    collected = collect(incident, wider=True, round_number=state.get("round", 1) + 1)
-
+    """Collect more context for escalation without scoring the same symptoms twice."""
+    collected = collect(_load_incident(state), wider=True, round_number=2)
     return {
+        "outcome": "abstained",
+        "abstained": True,
         "evidence": [item.as_row() for item in collected.evidence],
-        "round": state.get("round", 1) + 1,
-        "notes": [
-            f"round {state.get('round', 1) + 1}: gathered "
-            f"{len(collected.evidence)} further evidence item(s) over a wider window"
-        ],
+        "round": 2,
+        "notes": ["widened the telemetry window for operator review"],
     }
 
 
@@ -401,21 +219,21 @@ def node_propose(state: InvestigationState) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def route(state: InvestigationState) -> str:
-    """The decision point.
-
-    Three outcomes, and the order matters: ambiguity is checked first,
-    because gathering more evidence is cheap and may resolve a gap that
-    would otherwise be reported.
-    """
+    """Only a successful, non-abstaining diagnosis can lead to a proposal."""
     outcome = state.get("outcome")
-
     if outcome == "ambiguous":
         return "gather_more"
     if outcome == "knowledge_gap":
         return "report_gap"
-    if outcome == "diagnosed":
+    if outcome == "diagnosed" and not state.get("abstained"):
         return "propose"
-    return "propose"
+    return END
+
+
+def node_explain(state: InvestigationState) -> dict[str, Any]:
+    """The optional model sees a final result and can only append prose."""
+    text = explain(state["root_cause"], state["confidence"], state.get("margin"))
+    return {"notes": [f"Model summary: {text}"]} if text else {}
 
 
 # ---------------------------------------------------------------------------
@@ -431,23 +249,16 @@ def build_graph(checkpointer=None):
     builder.add_node("gather_more", node_gather_more)
     builder.add_node("report_gap", node_report_gap)
     builder.add_node("propose", node_propose)
+    builder.add_node("explain", node_explain)
 
     builder.add_edge(START, "collect")
     builder.add_edge("collect", "analyse")
 
-    builder.add_conditional_edges(
-        "analyse",
-        route,
-        {
-            "gather_more": "gather_more",
-            "report_gap": "report_gap",
-            "propose": "propose",
-        },
-    )
-
-    builder.add_edge("gather_more", "analyse")
+    builder.add_conditional_edges("analyse", route, ["gather_more", "report_gap", "propose", END])
+    builder.add_edge("gather_more", END)
     builder.add_edge("report_gap", END)
-    builder.add_edge("propose", END)
+    builder.add_edge("propose", "explain")
+    builder.add_edge("explain", END)
 
     return builder.compile(checkpointer=checkpointer)
 
@@ -513,28 +324,11 @@ def close_checkpointer() -> None:
 
 
 def run(incident: dict[str, Any], settings=None, thread_id: str | None = None) -> dict[str, Any]:
-    """Run the investigation workflow for an incident.
-
-    The `thread_id` is the incident id, so a re-run resumes the previous
-    investigation rather than starting a new one.
-
-    **Resume, not restart.** If a checkpoint already exists for the thread,
-    the graph is continued from it with `invoke(None, ...)`. Passing a fresh
-    input instead would start a *new pass* through the graph from the
-    beginning: the `collect` node would run again and, because the evidence
-    channel accumulates, the incident would end up with two rounds of
-    evidence for one investigation.
-
-    That distinction is the whole point of ADR 0004. A worker that dies
-    mid-investigation must not cause the evidence to be gathered twice, and
-    must not cause an action to be proposed twice.
-    """
-    graph = build_graph(checkpointer=get_checkpointer(settings))
-
+    """Resume by incident ID so a retry never repeats completed collection."""
+    saver = get_checkpointer(settings)
+    graph = build_graph(checkpointer=saver)
     incident_id = incident["id"]
     config = {"configurable": {"thread_id": thread_id or incident_id}}
-
-    saver = get_checkpointer(settings)
     existing = None
     if saver is not None:
         try:
@@ -578,8 +372,6 @@ def _ground(state: InvestigationState) -> tuple[list[str], dict[str, Any] | None
     graph a question it is good at, is what makes the two mechanisms work
     together.
     """
-    from . import knowledge
-
     metrics = sorted({
         str(item.get("payload", {}).get("metric"))
         for item in state.get("symptoms", [])
@@ -589,7 +381,7 @@ def _ground(state: InvestigationState) -> tuple[list[str], dict[str, Any] | None
         return [], None
 
     try:
-        documents = knowledge.search(" ".join(metrics), top_k=5)
+        documents = knowledge.search(" ".join(metrics), top_k=1)
     except Exception as exc:
         log.warning("knowledge grounding failed: %s", exc)
         return [], None

@@ -1,13 +1,4 @@
-"""Shared fixtures for the NEXUS characterisation suite.
-
-The baseline agent-engine lives in a hyphenated directory (`agent-engine`), so
-it is not importable as a package. We add it to `sys.path` here, exactly the
-way the baseline `main.py` was executed (`cd agent-engine && python main.py`).
-
-Only numpy / pydantic are required. `agent-engine.rag` deliberately cannot be
-imported here: it needs `qdrant_client`, which is the point of
-`test_repo_inventory.py::test_agent_engine_requires_qdrant_to_import`.
-"""
+"""Shared fixtures, including the frozen audit modules in agent-engine/."""
 
 from __future__ import annotations
 

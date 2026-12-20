@@ -53,181 +53,47 @@ traces, and it is what the inherited code was *pretending* to use.
 | RE2 | 270 | OB, SS, TT | metrics + logs + traces | multi-source RCA, the interesting one |
 | RE3 | 90 | OB, SS, TT | metrics + logs + traces | code-level faults, the hardest one |
 
-### How it is stored
+## 3. Reproduce the RE2-OB evaluation
 
-The Hugging Face copy is Parquet and can be fetched per suite or per case,
-so you never download telemetry you will not use:
-
-```python
-from huggingface_hub import snapshot_download
-
-snapshot_download(
-    repo_id="phamquiluan/RCAEval",
-    repo_type="dataset",
-    allow_patterns="re2*",      # or "re1*", "re3*", "re2tt_*", ...
-    local_dir="data/rcaeval",
-)
+```bash
+pip install -e ".[rcaeval]"
+nexus evaluate --dataset rcaeval --json
 ```
 
-Each case is a directory named `{benchmark}_{service}_{fault}_{instance}`:
+The [adapter](../nexus/rcaeval.py) downloads `cases.parquet`, the metrics and
+injection times into `~/.cache/nexus/rcaeval`. It reuses a complete cache.
+It can read locally supplied logs if present. The run below used metrics only.
 
-```
-re2ob_checkoutservice_cpu_1/
-  metrics.json        # time-series
-  inject_time.txt     # the fault injection timestamp
-  logs.csv            # log lines (RE2, RE3)
-  traces.csv          # trace spans (RE2, RE3)
-```
+For each service metric, the adapter estimates its baseline from samples before
+injection and checks the sample at index 60 after injection, or the final sample
+if the series is shorter. The first anomalous service supplies the fallback
+for unattributed logs. All four engines produce their answers before scoring
+reads the ground-truth service. The case name and fault label stay out of the
+diagnosis inputs.
 
-The index is a single Parquet file at the root:
+## 4. Results and exclusions
 
-```python
-import pandas as pd
+The cached RE2-OB suite contained 90 cases. Seven lacked usable evidence under
+the adapter filters. These were six delay cases and one loss case. The accuracy
+denominator is 83, including three abstentions. Counting every exclusion as a
+miss gives 71/90 (78.9%) Top-1 and 74/90 (82.2%) Top-3.
 
-idx = pd.read_parquet("hf://datasets/phamquiluan/RCAEval/cases.parquet")
-cpu_tt = idx[(idx.dataset == "RE2-TT") & (idx.fault == "cpu")]
-print(cpu_tt[["case", "root_cause_service", "n_metrics", "n_traces"]])
-```
+| Fault | Scored | Correct at rank 1 |
+| --- | ---: | ---: |
+| CPU | 15 | 15 |
+| Disk | 15 | 15 |
+| Memory | 15 | 15 |
+| Socket | 15 | 15 |
+| Delay | 9 | 4 |
+| Loss | 14 | 7 |
+| **Total** | **83** | **71** |
 
-### The licence
+Top-1 was 85.5% and Top-3 was 89.2% (74/83). Brier score was 0.2198 and
+10-bin ECE was 0.0971. Calibration evaluates the posterior even when the
+engine abstains. Top-1 counts abstentions as misses. The earlier project report
+recorded 84.3% and 88.0%. The cached run reproduced identical predictions
+before and after the cleanup.
 
-MIT, explicitly stated on the Hugging Face page. Attribution to the WWW
-2025 paper is required by the citation, not by the licence.
-
-## 3. What needs to be fixed before RCAEval can be used
-
-### 3.1 The `cases.parquet` download bug
-
-`agent-engine/download_dataset.py` downloads the per-case Parquet files but
-**never downloads `cases.parquet`**. `run_real_noisy_evaluation.py` then
-fails on `pd.read_parquet("cases.parquet")` before producing any result.
-
-Fix: one line in `download_dataset.py`:
-
-```python
-if not os.path.exists("cases.parquet"):
-    r = session.get(
-        "https://huggingface.co/datasets/phamquiluan/RCAEval/resolve/main/cases.parquet",
-        timeout=30,
-    )
-    with open("cases.parquet", "wb") as fp:
-        fp.write(r.content)
-```
-
-### 3.2 The topology mapping
-
-NEXUS reasons over its own service registry. RCAEval's systems are Online
-Boutique, Sock Shop and Train Ticket, with different service names and
-different dependency graphs. The mapping has to be written down and tested.
-
-The RE1-OB topology is approximately:
-
-```
-frontend -> checkoutservice, cartservice, productcatalogservice,
-            recommendationservice, shippingservice, adservice
-checkoutservice -> paymentservice, currencyservice, shippingservice,
-                   emailservice, cartservice
-cartservice -> redis
-recommendationservice -> productcatalogservice
-```
-
-This is close to NEXUS's own fixture topology, which makes RE1-OB the
-natural first target.
-
-### 3.3 The telemetry shape
-
-RCAEval's metrics are time-series CSV/Parquet with one column per metric.
-The diagnosis engine needs a *summary*: the metric, its observed value, its
-baseline and its z-score. The existing `run_real_noisy_evaluation.py` does
-this correctly (robust baseline from the pre-injection window, z-score at
-the 60-second mark). That code is the template; it needs to be moved into
-`nexus_core` and tested.
-
-### 3.4 The labels
-
-RCAEval labels are `(root_cause_service, fault, root_cause_indicator)`.
-The `root_cause_indicator` is the specific metric or log that points at the
-root cause — which is exactly the evidence-provenance format NEXUS records.
-
-## 4. The recommended path
-
-1. Fix `download_dataset.py` to fetch `cases.parquet`.
-2. Add a `nexus/rcaeval.py` module that:
-   - downloads a chosen suite (RE2-OB is the right starting point: it has
-     metrics, logs and traces);
-   - parses each case into the `Evidence` format;
-   - runs it through the engine;
-   - reports the metrics from `nexus_core.calibration`.
-3. Add the topology for RE2-OB to `nexus.config.json` (or a per-dataset
-   config).
-4. Run the engine against RE2-OB and report the numbers with the
-   `EXTERNAL` provenance label.
-5. Compare against the published RCAEval baselines (BARO, TraceRCA, RCD).
-
-   NOTE: A fair head-to-head comparison has not yet been achieved. BARO's
-   published results (47-93% AC@1 on RE2-TT) are on a different system
-   (Train Ticket, 64 services) with a different metric (AC@1 vs top-1).
-   BARO could not be invoked fairly on our data: its preprocessing drops
-   most columns when applied to raw Parquet metrics, and the RCAEval
-   evaluation framework requires Python 3.12 (we have 3.10). Our 85.5%
-   on RE2-OB is real and measured, but it is not 'better than BARO'
-   until both run on the same data with the same metric.
-
-The honest expectation: the engine will not score 99.7 % on real data.
-The synthetic generator shares the engine's causal assumption, so the
-synthetic numbers are an upper bound. The real number — and the gap
-between it and the synthetic one — is the actual finding.
-
-## 5. Other datasets worth knowing about
-
-| dataset | what it is | why it is not the primary target |
-|---|---|---|
-| GAIA (Microsoft/GAIA) | an agent *capability* benchmark, not an RCA benchmark | the name was misapplied in this repository |
-| AIOps2020 (NetManAIOps) | Hadoop/Spark logs + traces, 5 fault types | no service-level root cause labels; older |
-| HDFS / BGL / Spark | log datasets with anomaly labels | not microservice RCA |
-| Sock Shop / Online Boutique / Train Ticket (the systems RCAEval runs) | the systems themselves, deployable | you would be re-running the collection, not using a published benchmark |
-
-RCAEval is the standard. Everyone publishing RCA results in 2025 uses it.
-Using it is what makes a result comparable.
-
-## 6. Status: wired in
-
-RCAEval is now wired into the evaluation harness. Run:
-
-    nexus evaluate --dataset rcaeval --count 90
-
-Results on RE2-OB (83 cases, 6 fault types):
-
-| fault type | accuracy | n |
-|---|---|---|
-| cpu | 100.0% | 15 |
-| disk | 100.0% | 15 |
-| mem | 100.0% | 15 |
-| socket | 100.0% | 15 |
-| delay | 44.4% | 9 |
-| loss | 42.9% | 14 |
-| **overall** | **84.3%** | **83** |
-
-Top-3 accuracy: 88.0%. Abstention rate: 6.0%.
-
-The 15.4 percentage point gap between synthetic (99.7%) and real (84.3%)
-is the actual finding. The delay and loss faults are the next frontier.
-
-## 7. What this does for the interview
-
-The strongest possible sentence in the interview is not "my engine scores
-99.7 %". It is:
-
-> "My engine scores 99.7 % on synthetic data I generated myself, with a
-> leakage check and a renaming-invariance check. On RCAEval — the
-> published benchmark, which I have not yet run — I expect it to be lower,
-> and the gap between the two numbers is the actual finding. Here is the
-> harness that will produce it."
-
-That sentence is honest, it is specific, it names the next step, and it
-demonstrates engineering judgment. It is worth more than any number.
-
-The harness in `nexus/evaluate.py` already separates ground truth from
-agent inputs, which is the control whose absence made the inherited
-benchmark's 100 % possible. The path to the real number is a matter of
-wiring, not of design.
+The separate synthetic suite exercises leakage and renaming checks. Its
+generator shares assumptions with the engine. No comparison against other
+published systems follows from these numbers.

@@ -292,7 +292,7 @@ def evaluate_dataset(
 def render_report(result: EvaluationResult) -> str:
     """Render the evaluation as text, with provenance and leakage front and
     centre."""
-    from .cli.render import bar, rule, table
+    from .cli.render import bar, table
 
     lines: list[str] = []
     lines.append("=" * 70)

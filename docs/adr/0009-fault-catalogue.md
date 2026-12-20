@@ -1,6 +1,9 @@
 # ADR 0009 — The fault catalogue is data, with machine-checkable ground truth
 
-**Status:** Accepted · 2026-10-22
+**Status:** Superseded. The original decision is retained below as history.
+The supported recovery scenarios live in [chaos.py](../../nexus/chaos.py).
+Use `nexus chaos list` and `nexus chaos test --suite reliability`.
+
 **Milestone:** Phase 6 — Fault catalogue & evaluation
 
 ## Context

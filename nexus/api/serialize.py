@@ -17,20 +17,6 @@ from decimal import Decimal
 from typing import Any
 
 
-def num(value: Any) -> float | None:
-    """Convert a NUMERIC to a float, preserving None."""
-    if value is None:
-        return None
-    if isinstance(value, Decimal):
-        return float(value)
-    if isinstance(value, (int, float)):
-        return float(value)
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def jsonify(value: Any) -> Any:
     """Recursively convert Decimals (and containers holding them) to JSON-safe
     values."""

@@ -105,7 +105,7 @@ class Settings:
     worker_name: str = field(
         default_factory=lambda: _env("NEXUS_WORKER_NAME", "worker-1")
     )
-    lease_seconds: int = field(default_factory=lambda: _env_int("NEXUS_LEASE_SECONDS", 30))
+    lease_seconds: int = field(default_factory=lambda: _env_int("NEXUS_LEASE_SECONDS", 60))
     # How long a message must sit unacknowledged before another worker may
     # reclaim it. This is the idle timeout that makes a dead worker's
     # message recoverable.
@@ -139,25 +139,6 @@ class Settings:
 
     # --- observability -----------------------------------------------------
     log_level: str = field(default_factory=lambda: _env("NEXUS_LOG_LEVEL", "INFO"))
-    span_buffer_size: int = field(
-        default_factory=lambda: _env_int("NEXUS_SPAN_BUFFER_SIZE", 512)
-    )
-
-    # --- feature flags -----------------------------------------------------
-    pgvector_required: bool = field(
-        default_factory=lambda: _env_bool("NEXUS_PGVECTOR_REQUIRED", False)
-    )
-
-    # --- agentic orchestration --------------------------------------------
-    # shadow: run the LLM Judge and log fusion, but math still decides.
-    # active: fused posterior decides (Judge can force gather_more/abstain).
-    # off:    math only, no LLM calls.
-    judge_mode: str = field(
-        default_factory=lambda: _env("NEXUS_JUDGE_MODE", "shadow")
-    )
-    judge_alpha: float = field(
-        default_factory=lambda: float(_env("NEXUS_JUDGE_ALPHA", "0.70"))
-    )
 
 
 def get_settings() -> Settings:

@@ -52,27 +52,20 @@ def _severity(item: Evidence) -> float:
     return 1.0
 
 
+def _worst_by_component(evidence: Sequence[Evidence]) -> dict[str, float]:
+    worst: dict[str, float] = {}
+    for item in evidence:
+        worst[item.component] = max(worst.get(item.component, 0.0), _severity(item))
+    return worst
+
+
 def rule_based_diagnose(
     service: str,
     evidence: Sequence[Evidence],
     topology: dict[str, list[str]],
 ) -> dict[str, Any]:
     """The baseline's answer."""
-    if not evidence:
-        return {
-            "rootCause": None,
-            "confidence": 0.0,
-            "candidates": {},
-            "method": "rule_based_one_hop",
-            "abstained": True,
-            "abstainReason": "no evidence",
-        }
-
-    # Group by component and take the worst observation in each.
-    worst: dict[str, float] = {}
-    for item in evidence:
-        component = item.component
-        worst[component] = max(worst.get(component, 0.0), _severity(item))
+    worst = _worst_by_component(evidence)
 
     if not worst:
         return {
@@ -133,20 +126,7 @@ def rule_based_multi_hop_diagnose(
     confidence is adaptive, proportional to the severity gap between the
     chosen cause and competing suspects.
     """
-    if not evidence:
-        return {
-            "rootCause": None,
-            "confidence": 0.0,
-            "candidates": {},
-            "method": "rule_based_multi_hop",
-            "abstained": True,
-            "abstainReason": "no evidence",
-        }
-
-    worst: dict[str, float] = {}
-    for item in evidence:
-        component = item.component
-        worst[component] = max(worst.get(component, 0.0), _severity(item))
+    worst = _worst_by_component(evidence)
 
     if not worst:
         return {

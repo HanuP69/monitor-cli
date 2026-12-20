@@ -37,7 +37,6 @@ __all__ = [
     "RegistryTopology",
     "OTelTopology",
     "YAMLTopology",
-    "get_default_topology_provider",
 ]
 
 
@@ -330,7 +329,7 @@ class OTelTopology:
         self._services_cache = None
 
 
-class YAMLTopology:
+class YAMLTopology(StaticTopology):
     """A topology supplied as YAML or JSON.
 
     The simplest onboarding path for a pipeline that already has a
@@ -385,26 +384,4 @@ class YAMLTopology:
                 raise ValueError(f"dependencies of {node!r} must be a list of strings")
             topology[node] = list(deps)
 
-        self._topology = topology
-        self._services = {
-            node: ServiceMeta(id=node, dependencies=list(deps))
-            for node, deps in topology.items()
-        }
-
-    def get_topology(self) -> dict[str, list[str]]:
-        return {node: list(deps) for node, deps in self._topology.items()}
-
-    def get_services(self) -> list[ServiceMeta]:
-        return list(self._services.values())
-
-    def get_service(self, service_id: str) -> ServiceMeta | None:
-        return self._services.get(service_id)
-
-
-def get_default_topology_provider(conn: Any | None = None) -> TopologyProvider:
-    """The provider new code should use: the service registry.
-
-    Kept as a function rather than a module-level singleton so that a test
-    or a caller with its own connection can get a provider bound to it.
-    """
-    return RegistryTopology(conn=conn)
+        super().__init__(topology, provenance="YAML")

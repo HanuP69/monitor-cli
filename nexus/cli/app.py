@@ -5,8 +5,7 @@ frozen in `docs/cli-contract.md`; the baseline commands are listed there
 with their replacements, and `tests/test_cli_surface.py` asserts the surface
 does not drift.
 
-Every command that returns data accepts `--json`, so the demo script and the
-benchmark harness consume exactly the same interface an operator uses.
+Read commands support machine-readable output for scripts.
 """
 
 from __future__ import annotations
@@ -38,7 +37,6 @@ worker_app = typer.Typer(help="Run the investigation worker and the outbox relay
 relay_app = typer.Typer(help="Run the outbox relay.")
 chaos_app = typer.Typer(help="Inject failures and report what the system did.")
 actions_app = typer.Typer(help="Approve, execute and verify remediation actions.")
-benchmark_app = typer.Typer(help="Measure reliability and the effect of scaling the workers.")
 knowledge_app = typer.Typer(help="Search the runbook and postmortem knowledge base.")
 
 app.add_typer(auth_app, name="auth")
@@ -48,7 +46,6 @@ app.add_typer(worker_app, name="worker")
 app.add_typer(relay_app, name="relay")
 app.add_typer(chaos_app, name="chaos")
 app.add_typer(actions_app, name="actions")
-app.add_typer(benchmark_app, name="benchmark")
 app.add_typer(knowledge_app, name="knowledge")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -56,7 +53,7 @@ COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 
 
 def configure_logging() -> None:
-    """Send the application's log records to stdout.
+    """Send logs to stderr so JSON stays parseable on stdout.
 
     Without this, `logging.info(...)` goes nowhere — the root logger has
     no handler until something configures one. A worker that processes
@@ -72,7 +69,7 @@ def configure_logging() -> None:
             level=level,
             format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
             datefmt="%H:%M:%S",
-            stream=sys.stdout,
+            stream=sys.stderr,
         )
     else:
         root.setLevel(level)
@@ -151,7 +148,7 @@ def up(
     wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait for health checks."),
 ) -> None:
     """Start the local infrastructure and apply the schema."""
-    render.banner("NEXUS // STARTING LOCAL STACK", "postgres + pgvector, redis, api, edge, fixtures")
+    render.banner("NEXUS // STARTING LOCAL STACK", "postgres, redis, api, edge, fixtures")
 
     result = _compose("up", "-d")
     if result.returncode != 0:
@@ -186,11 +183,13 @@ def up(
 
     try:
         from ..api.admin import seed
+        from ..knowledge import index_directory
 
         seed()
         render.note("service registry seeded with the default topology")
+        render.note(f"indexed {index_directory()} knowledge documents")
     except Exception as exc:  # pragma: no cover - defensive
-        render.note(f"[warn] could not seed the service registry: {exc}")
+        render.note(f"[warn] could not initialize the registry or knowledge base: {exc}")
 
     render.ok("stack is up. The API, the edge and the workload fixtures are running.")
 
@@ -354,7 +353,7 @@ def status(as_json: bool = typer.Option(False, "--json", help="Machine-readable 
     render.banner("NEXUS // CLUSTER HEALTH & TOPOLOGICAL SERVICE MESH")
     badge = "[ONLINE]" if health.get("status") == "UP" else "[DEGRADED]"
     render.note(f"GATEWAY STATUS:  {badge}")
-    render.note(f"DATABASE ENGINE: POSTGRES + PGVECTOR (STATE: {health.get('database', {}).get('state')})")
+    render.note(f"DATABASE ENGINE: POSTGRES (STATE: {health.get('database', {}).get('state')})")
     redis_state = health.get("redis", {}).get("state", "UNKNOWN")
     render.note(f"COORDINATION:    REDIS:7 (STATE: {redis_state})")
     render.note(f"UPTIME:          {health.get('uptime', 0)}s")
@@ -534,10 +533,6 @@ actions_app.command("reject")(ops.actions_reject)
 actions_app.command("execute")(ops.actions_execute)
 actions_app.command("verify")(ops.actions_verify)
 incidents_app.command("verify")(ops.incidents_verify)
-chaos_app.command("catalog")(ops.chaos_catalog)
-chaos_app.command("inject")(ops.chaos_inject)
-benchmark_app.command("reliability")(ops.benchmark_reliability)
-benchmark_app.command("load")(ops.benchmark_load)
 
 
 # ---------------------------------------------------------------------------
@@ -550,7 +545,6 @@ def main() -> None:
         app()
     except NexusError as exc:
         render.fail(str(exc))
-        sys.exit(1)
 
 
 if __name__ == "__main__":

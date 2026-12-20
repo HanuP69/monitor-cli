@@ -8,8 +8,7 @@ falsifiable form of that claim is:
     a published 12-service graph, a published 15-service graph, and a
     published 14-service graph that contains a cycle — with no code change.
 
-These tests are pure: no database, no Docker. They are the acceptance
-criterion for Phase 0 of `docs/agentic-orchestration-plan.md`.
+The engine checks run offline. Registry checks use the live stack.
 
 Two properties are checked on every graph:
 

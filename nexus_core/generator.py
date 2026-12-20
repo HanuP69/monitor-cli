@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 __all__ = [
     "Scenario",
@@ -111,18 +111,6 @@ class Scenario:
     evidence: list[dict[str, Any]] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
     topology: dict[str, list[str]] = field(default_factory=dict)
-
-    def as_dataset_record(self) -> dict[str, Any]:
-        """The shape the evaluation harness consumes."""
-        return {
-            "id": self.id,
-            "service": self.service,
-            "truth": self.root_cause,
-            "fault": self.fault,
-            "severity": self.severity,
-            "symptoms": self.evidence,
-            "logs": self.logs,
-        }
 
 
 def dependents(topology: dict[str, list[str]], component: str) -> set[str]:

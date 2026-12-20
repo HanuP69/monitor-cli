@@ -11,7 +11,7 @@
  * API would mean a compromise of the API is a compromise of the machine.
  *
  * `POST /admin/fault` puts the service into a controlled fault state. This
- * is how the fault catalogue injects *application-level* failures — a slow
+ * allows local sandbox tests to simulate application failures — a slow
  * dependency, a memory leak, a crash on demand — reproducibly, with a
  * documented revert.
  *

@@ -16,11 +16,10 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import secrets
 import threading
 from datetime import datetime
-from typing import Any, Iterator
+from typing import Any
 
 import redis
 
@@ -172,18 +171,6 @@ def read_new(stream: str, group: str, consumer: str, count: int = 1,
     return [(entry_id, fields) for entry_id, fields in entries]
 
 
-def read_pending(stream: str, group: str, consumer: str, count: int = 1,
-                 start_id: str = "0", settings: Settings | None = None) -> list[tuple[str, dict]]:
-    """Read messages that were delivered but never acknowledged."""
-    result = get_client(settings).xreadgroup(
-        group, consumer, {stream: start_id}, count=count
-    )
-    if not result:
-        return []
-    _stream_name, entries = result[0]
-    return [(entry_id, fields) for entry_id, fields in entries]
-
-
 def acknowledge(stream: str, group: str, message_id: str, settings: Settings | None = None) -> int:
     return int(get_client(settings).xack(stream, group, message_id))
 
@@ -241,23 +228,3 @@ def stream_length(stream: str, settings: Settings | None = None) -> int:
 def dead_letter(dlq_stream: str, fields: dict[str, str], settings: Settings | None = None) -> str:
     """Record a permanently failed job."""
     return publish(dlq_stream, fields, settings)
-
-
-# ---------------------------------------------------------------------------
-# Leases
-# ---------------------------------------------------------------------------
-# Leases live in PostgreSQL, not Redis, because a lease that must survive a
-# Redis flush is not a lease. See ADR 0005.
-
-
-def worker_identity() -> str:
-    """A stable identity for this worker process."""
-    return f"{os.uname().nodename if hasattr(os, 'uname') else 'host'}:{os.getpid()}"
-
-
-def iter_messages(stream: str, group: str, consumer: str,
-                  settings: Settings | None = None) -> Iterator[tuple[str, dict]]:
-    """Blocking iterator over new messages. Convenience for the worker loop."""
-    while True:
-        for message in read_new(stream, group, consumer, settings=settings):
-            yield message

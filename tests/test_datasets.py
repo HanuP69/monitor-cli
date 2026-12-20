@@ -226,3 +226,36 @@ def test_the_confusion_matrix_is_no_longer_hardcoded(repo_root: Path):
     # The hardcoded five-class matrix is gone.
     for label in SYNTHETIC_CLASSES:
         assert f'"{label}": {{"tp"' not in evaluate
+
+
+def test_rcaeval_keeps_labels_out_of_diagnosis_and_reuses_cached_cases(tmp_path, monkeypatch):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("pyarrow")
+    from nexus import diagnosis, rcaeval
+
+    # Two identical observations with different labels must yield the same inputs.
+    rows = []
+    for name, truth in [("a", "redis"), ("b", "frontend"), ("quiet", "redis")]:
+        case = tmp_path / name
+        case.mkdir()
+        rows.append({"case": name, "suite": "RE2", "system": "ob",
+                     "root_cause_service": truth, "fault": "cpu"})
+        (case / "inject_time.txt").write_text("5")
+        values = [0] * 5 + [0 if name == "quiet" else 99] * 5
+        pd.DataFrame({"time": range(10), "redis_cpu": values}).to_parquet(case / "metrics.parquet")
+    pd.DataFrame(rows).to_parquet(tmp_path / "cases.parquet")
+    monkeypatch.setattr(rcaeval, "download_suite", lambda *args: pytest.fail("unnecessary download"))
+    inputs = []
+    diagnose = diagnosis.diagnose
+
+    def record(**kwargs):
+        inputs.append(kwargs)
+        return diagnose(**kwargs)
+
+    monkeypatch.setattr(diagnosis, "diagnose", record)
+    report = rcaeval.run_evaluation(cache_dir=tmp_path)
+    assert len(inputs) == 2 and inputs[0] == inputs[1]
+    assert report["n_cases"] == 2 and report["n_skipped"] == 1
+    assert report["top1_accuracy"] == 0.5
+    assert 0 <= report["brier_score"] <= 2
+    assert 0 <= report["ece"] <= 1

@@ -16,7 +16,6 @@ import re
 from pathlib import Path
 
 import pytest
-import typer
 from typer.main import get_command
 
 # Every command the baseline Node CLI registered in cli/bin/nexus.js.
@@ -105,7 +104,7 @@ def test_contract_commands_are_present(root_command):
 
 def test_every_read_command_accepts_json_output(root_command):
     """Machine-readable output is part of the contract: the demo script and
-    the benchmark harness consume the same interface an operator uses."""
+    automation can consume the same interface an operator uses."""
     assert "--json" in _opts(_sub(root_command, ["status"]))
     assert "--json" in _opts(_sub(root_command, ["incidents", "list"]))
     assert "--json" in _opts(_sub(root_command, ["incidents", "show"]))

@@ -11,7 +11,6 @@ Defects that must NOT be preserved live in `test_known_defects.py`.
 
 from __future__ import annotations
 
-import math
 
 import pytest
 

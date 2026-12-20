@@ -44,7 +44,6 @@ from typing import Any
 import httpx
 
 from . import db
-from .config import get_settings
 
 log = logging.getLogger(__name__)
 

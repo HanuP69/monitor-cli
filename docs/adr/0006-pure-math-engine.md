@@ -13,7 +13,7 @@ is hardest to fake. Two requirements follow:
    engine requires Docker, Redis, PostgreSQL and a live Qdrant, the
    evaluation loop is unusable and the results are unreproducible.
 2. **Its output must be inspectable.** An operator running
-   `nexus diagnosis explain INC-1042` must see *why* a cause was ranked
+   `nexus incidents show INC-1042` must see *why* a cause was ranked
    first: which evidence contributed, how much, and with what likelihood.
 
 The baseline engine (`agent-engine/math_engine.py`) already satisfies
@@ -51,10 +51,7 @@ Within `nexus_core`:
 - **Explicit hypothesis space.** The candidate set is derived from the
   topology graph and the evidence, and is *reported* alongside the result, so
   the posterior is over a stated set rather than an implicit one.
-- **Explicit priors.** A per-component prior derived from the topology —
-  leaves (databases, caches) have higher prior fault probability than
-  edge proxies, because that is a real operational asymmetry, not a tuned
-  constant.
+- **Uniform priors.** Each candidate starts with the same probability.
 - **Explicit likelihoods.** Each evidence item yields a likelihood ratio
   computed by a named, documented model function. No magic weights.
 - **Correlated evidence is handled.** Symptoms of one fault are *not*
@@ -123,11 +120,7 @@ components the evidence implicates, plus everything they depend on. It is
 reported with every result, so a posterior is always a posterior *over a
 stated set*.
 
-**Priors.** Uniform, by default, and that is deliberate. We have no
-incident base-rate data, so any non-uniform prior would be an invented
-claim about the world - exactly the sin the claims audit criticised. A
-prior *mechanism* exists (`prior_overrides`) so that once incident history
-exists it can be measured rather than guessed.
+**Priors.** We use uniform priors because incident base rates are unknown.
 
 The topology does not enter the prior. It enters the likelihood, where it
 belongs.

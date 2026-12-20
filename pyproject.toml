@@ -20,16 +20,18 @@ dependencies = [
     "psycopg-pool>=3.2",
     "redis>=5.0",
     "numpy>=1.26",
+    "PyYAML>=6",
 ]
 
 [project.optional-dependencies]
 agent = [
     "langgraph>=1.2",
-    "langchain-core>=0.3",
     "langgraph-checkpoint-postgres>=3.0,<4",
 ]
-embedding = [
-    "sentence-transformers>=2.5",
+rcaeval = [
+    "pandas>=2",
+    "pyarrow>=12",
+    "huggingface-hub>=0.20",
 ]
 dev = [
     "pytest>=8.0",
@@ -43,7 +45,6 @@ packages = [
     "nexus",
     "nexus.api",
     "nexus.cli",
-    "nexus.evidence",
     "nexus.topology",
     "nexus_core",
 ]

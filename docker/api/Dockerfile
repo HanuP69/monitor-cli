@@ -24,13 +24,10 @@ COPY nexus_core/ ./nexus_core/
 # is newer than the source, so a stale `build/` in the context produces an
 # image that reports a successful build and ships the wrong code. See
 # .dockerignore.
-RUN pip install --no-cache-dir . \
-      "langgraph>=1.2" \
-      "langgraph-checkpoint-postgres>=3.0,<4"
+RUN pip install --no-cache-dir ".[agent]"
 
 COPY db/ ./db/
 COPY knowledge/ ./knowledge/
-COPY scripts/ ./scripts/
 COPY nexus.config.json ./nexus.config.json
 
 EXPOSE 8000

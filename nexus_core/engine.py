@@ -21,11 +21,7 @@ a posterior *over a stated set*.
 
 ### 2. Priors
 
-**Uniform by default, and that is a deliberate, defensible choice.** We
-have no incident base-rate data, so any non-uniform prior would be an
-invented claim about the world — precisely the sin the claims audit
-criticised. A prior *mechanism* is provided (`prior_overrides`), so that
-once incident history exists it can be measured rather than guessed.
+We use uniform priors because incident base rates are unknown.
 
 The topology does **not** enter the prior. It enters the likelihood, where
 it belongs: it is evidence about which component could have caused which
@@ -89,16 +85,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 
 __all__ = [
     "Evidence",
-    "Hypothesis",
     "Diagnosis",
     "diagnose",
     "transitive_dependencies",
-    "LIKELIHOODS",
+    "DISTRIBUTIONS",
     "ABSTAIN_MARGIN",
     "ABSTAIN_FLOOR",
     "MIN_EVIDENCE_GROUPS",
@@ -124,10 +118,7 @@ __all__ = [
 #   healthy    the component is fine. Its symptom is within normal noise.
 #
 # These are *stated modelling assumptions* about how a fault propagates, not
-# parameters fitted to the evaluation data. They are deliberately coarse, and
-# the evaluation reports how sensitive the result is to moving them
-# (see `nexus/evaluate.py --sensitivity`), because a result that only holds
-# for one exact parameterisation is not a result.
+# parameters fitted to the evaluation data.
 #
 # The magnitude statistic is the largest |z| observed on the component: the
 # question being asked is "did this component show something abnormal at
@@ -163,7 +154,7 @@ def _gaussian(x: float, mean: float, sigma: float) -> float:
 
 # Severity -> magnitude for log evidence that carries no z-score. A FATAL
 # line is not the same signal as a WARN line, so logs are no longer all
-# treated as magnitude 8 (the old DEFAULT_MAGNITUDE). This is M5.
+# treated as magnitude 8 (the old DEFAULT_MAGNITUDE).
 _LOG_SEVERITY_MAGNITUDE = (
     (("fatal", "panic", "sigsegv", "oom", "kill", "crash"), 12.0),
     (("error", "exception", "refuse", "timeout", "exhaust", "500"), 9.0),
@@ -190,8 +181,8 @@ def _magnitude(items: Sequence[Evidence]) -> float:
     Without clamping the Gaussian density underflows to zero and every
     hypothesis becomes equally (un)likely.
 
-    Logs carry no z-score, so their magnitude comes from their severity
-    (M5): a FATAL line weighs more than a WARN line. Traces fall back to
+    Logs carry no z-score, so their magnitude comes from their severity,
+    so a FATAL line weighs more than a WARN line. Traces fall back to
     the default.
     """
     zs = [abs(float(item.z)) for item in items if item.z is not None]
@@ -236,36 +227,8 @@ class Evidence:
     baseline_value: float | None = None
     z: float | None = None
     direction: str = "up"
-    observed_at: datetime | None = None
     detail: str = ""
     payload: dict[str, Any] = field(default_factory=dict)
-
-    @classmethod
-    def from_row(cls, row: dict[str, Any], component: str | None = None) -> "Evidence":
-        """Build an evidence item from a stored evidence row."""
-        payload = row.get("payload") or {}
-        return cls(
-            kind=row.get("kind", "metric"),
-            component=component or str(payload.get("service") or row.get("source", "unknown")),
-            source=row.get("source", ""),
-            observed_value=row.get("observed_value"),
-            baseline_value=row.get("baseline_value"),
-            z=payload.get("zScore"),
-            direction=payload.get("direction", "up"),
-            detail=str(payload.get("reason") or payload.get("message") or ""),
-            payload=payload,
-        )
-
-
-@dataclass(frozen=True)
-class Hypothesis:
-    """A candidate root cause and its prior."""
-
-    component: str
-    prior: float
-
-    def log_prior(self) -> float:
-        return math.log(self.prior) if self.prior > 0 else -math.inf
 
 
 @dataclass
@@ -281,7 +244,6 @@ class Diagnosis:
     abstain_reason: str | None = None
     margin: float | None = None
     method: str = "bayesian_topological"
-    joint_root_causes: list[str] = field(default_factory=list)
     # Per-group contribution, for the explanation.
     contributions: list[dict[str, Any]] = field(default_factory=list)
     explanation: str = ""
@@ -297,7 +259,6 @@ class Diagnosis:
             "abstainReason": self.abstain_reason,
             "margin": self.margin,
             "method": self.method,
-            "jointRootCauses": self.joint_root_causes,
             "contributions": self.contributions,
             "explanation": self.explanation,
         }
@@ -417,17 +378,12 @@ def diagnose(
     service: str,
     evidence: Sequence[Evidence],
     topology: dict[str, list[str]],
-    prior_overrides: dict[str, float] | None = None,
     *,
     signature_metrics: Iterable[str] | None = None,
     abstain_margin: float = ABSTAIN_MARGIN,
     abstain_floor: float = ABSTAIN_FLOOR,
     min_evidence_groups: int = MIN_EVIDENCE_GROUPS,
-    distribution_overrides: dict[str, tuple[float, float]] | None = None,
-    detected_at: datetime | None = None,
-    temporal_decay: float = 0.0,
     direction_aware: bool = True,
-    multi_fault: bool = False,
 ) -> Diagnosis:
     """Diagnose an incident from its evidence.
 
@@ -464,24 +420,14 @@ def diagnose(
         )
 
     # --- priors -----------------------------------------------------------
-    # Uniform unless overridden. See the module docstring for why.
-    #
-    # Self-bonus: if only one component produced evidence, that component
-    # is the most likely root cause. Boost its prior to 0.5 (the rest
-    # share 0.5). This reflects the common case: most incidents have a
-    # single root cause, and a single symptomatic component is strong
-    # evidence for it.
-    overrides = prior_overrides or {}
-    raw_priors = {h: overrides.get(h, 1.0 / len(space)) for h in space}
-    prior_total = sum(raw_priors.values())
-    priors = {h: (v / prior_total if prior_total else 1.0 / len(space)) for h, v in raw_priors.items()}
+    priors = {h: 1.0 / len(space) for h in space}
 
     # --- likelihood -------------------------------------------------------
     log_posteriors: dict[str, float] = {}
     contributions: dict[str, list[dict[str, Any]]] = {h: [] for h in space}
 
     for hypothesis in space:
-        total = math.log(priors[hypothesis]) if priors[hypothesis] > 0 else -math.inf
+        total = math.log(priors[hypothesis])
 
         for component, items in groups.items():
             relation_name = relation(component, hypothesis, topology, cache)
@@ -538,8 +484,7 @@ def diagnose(
             state = _state_for(relation_name)
             magnitude = _magnitude(items)
 
-            distributions = distribution_overrides if distribution_overrides else DISTRIBUTIONS
-            mean, sigma = distributions[state]
+            mean, sigma = DISTRIBUTIONS[state]
             p_given = _gaussian(magnitude, mean, sigma)
 
             # P(g | not H). If H explains the component as its own failure,
@@ -547,39 +492,20 @@ def diagnose(
             # If H explains it as a propagated failure, the alternative is
             # that the component is affected by something else (not H).
             # If H cannot explain it, the alternative is that it is affected.
-            if state == "affected":
-                alternative = "healthy"
-            elif state == "propagated":
-                alternative = "affected"
-            else:
-                alternative = "affected"
-            alt_mean, alt_sigma = distributions[alternative]
+            alternative = "healthy" if state == "affected" else "affected"
+            alt_mean, alt_sigma = DISTRIBUTIONS[alternative]
             p_not = _gaussian(magnitude, alt_mean, alt_sigma)
 
             if p_given <= 0 or p_not <= 0:
                 continue
             log_ratio = math.log(p_given) - math.log(p_not)
 
-            # M4: direction awareness. A symptom whose direction conflicts
+            # Direction awareness. A symptom whose direction conflicts
             # with the expected direction for its state is weaker evidence.
             if direction_aware and state in ("affected", "propagated"):
                 directions = {str(item.direction).lower() for item in items}
                 if "down" in directions and "up" not in directions:
                     log_ratio *= 0.5
-
-            # M2: temporal decay. Older evidence is less informative. Applied
-            # to the magnitude of the LR (preserving sign) so a stale symptom
-            # neither strongly supports nor strongly refutes.
-            if temporal_decay and temporal_decay > 0 and detected_at is not None:
-                observed_times = [item.observed_at for item in items if item.observed_at is not None]
-                if observed_times:
-                    latest = max(observed_times)
-                    if latest.tzinfo is None:
-                        latest = latest.replace(tzinfo=timezone.utc)
-                    det = detected_at if detected_at.tzinfo else detected_at.replace(tzinfo=timezone.utc)
-                    delta_minutes = max(0.0, (det - latest).total_seconds() / 60.0)
-                    decay = math.exp(-temporal_decay * delta_minutes)
-                    log_ratio *= decay
 
             total += log_ratio
             contributions[hypothesis].append({
@@ -628,26 +554,13 @@ def diagnose(
     abstained = False
     reason = None
 
-    # In multi-fault mode a small margin between the top two can indicate two
-    # independent faults rather than ambiguity, so the margin check is
-    # relaxed when the runner-up is strong and independent.
-    relax_margin = False
-    if multi_fault and len(ordered) >= 2:
-        second, second_p = ordered[1]
-        if (
-            second_p >= 0.15
-            and second not in transitive_dependencies(top, topology, cache)
-            and top not in transitive_dependencies(second, topology, cache)
-        ):
-            relax_margin = True
-
     if top_posterior < abstain_floor:
         abstained = True
         reason = (
             f"the leading hypothesis is only {top_posterior:.1%} confident, "
             f"below the {abstain_floor:.0%} floor"
         )
-    elif (margin is not None and margin < abstain_margin and not relax_margin):
+    elif margin is not None and margin < abstain_margin:
         abstained = True
         reason = (
             f"the evidence does not separate the top two hypotheses "
@@ -663,22 +576,6 @@ def diagnose(
     if abstained:
         explanation = f"{explanation}; abstained: {reason}"
 
-    # M3: multi-fault. When enabled, a strong independent runner-up is
-    # reported alongside the top cause. The two must not be in each
-    # other's dependency closure, otherwise the second is a victim of the
-    # first rather than a separate fault.
-    joint: list[str] = []
-    if not abstained:
-        joint.append(top)
-        if multi_fault and len(ordered) >= 2:
-            second, second_p = ordered[1]
-            if (
-                second_p >= 0.15
-                and second not in transitive_dependencies(top, topology, cache)
-                and top not in transitive_dependencies(second, topology, cache)
-            ):
-                joint.append(second)
-
     return Diagnosis(
         root_cause=None if abstained else top,
         confidence=round(top_posterior, 6),
@@ -690,5 +587,4 @@ def diagnose(
         margin=margin,
         contributions=contributions.get(top, []),
         explanation=explanation,
-        joint_root_causes=joint,
     )

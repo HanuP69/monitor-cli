@@ -15,8 +15,8 @@
 # Removed from the baseline: MongoDB, Redpanda/Kafka, Qdrant.
 #   - MongoDB  : superseded by PostgreSQL (ADR 0001)
 #   - Redpanda : write-only, no consumer existed (ADR 0002)
-#   - Qdrant   : pgvector replaces it once retrieval equivalence is shown
-#                (docs/claims-audit.md G3)
+#   - Qdrant   : runbooks use PostgreSQL full-text search. Keep the existing
+#                image compatible with volumes that already contain pgvector.
 
 name: nexus
 
